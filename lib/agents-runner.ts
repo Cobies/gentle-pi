@@ -20,6 +20,7 @@ import { ParentStandingReviewPermissionBroker } from "./review-session-standing-
 import { isFinished, normalizeRpcEvent, redactedLine, redactedTail, ToolArgumentProgress, TASK_EVENT, TASK_STATUS, THREAD_ITEM, taskLabel, type AskRequest, type ChildResponseObservation, type TaskRecord, type TaskStore, type TerminalErrorCategory } from "./agents-protocol.ts";
 import { WriterSurfaceRegistry, writerSurfaceConflictMessage } from "./writer-surfaces.ts";
 import { holdSubagentScratch, releaseSubagentScratch, SUBAGENT_SCRATCH_PREFIX } from "./session-scratch.ts";
+import { composeChildPrompt, type Specialization } from "./agents-specialization.ts";
 
 // Gentle Agents runner. Every subagent is its own `pi --mode rpc` process:
 // the host never runs subagent work on the TUI thread. It writes JSON
@@ -140,6 +141,9 @@ export interface TaskRequest {
 	prompt: string;
 	label: string | undefined;
 	context: string | undefined;
+	// Ephemeral dynamic specialization: rendered into this child's prompt only,
+	// never persisted as an agent definition and never part of the parent's prompt.
+	specialization?: Specialization;
 	mode: AgentMode;
 	cwd: string;
 	parentSessionId: string;
@@ -617,7 +621,7 @@ export class JsonLines {
 }
 
 export function promptText(request: TaskRequest): string {
-	return request.context ? `${request.prompt}\n\n## Context\n${request.context}` : request.prompt;
+	return composeChildPrompt({ prompt: request.prompt, context: request.context, specialization: request.specialization });
 }
 
 export class AgentRunner {

@@ -732,11 +732,11 @@ test("gentle-agents' RPC activity payload excludes a restored task from another 
 	await h.fire("session_shutdown", ctx);
 });
 
-test("all nine subagent registrations own their transcript shell", () => {
+test("all ten subagent registrations own their transcript shell", () => {
 	const { pi, tools } = fakePi();
 	gentleAgents(pi, {}, deps().deps);
 	const subagentTools = [...tools.values()].filter((tool) => tool.name.startsWith("subagent_"));
-	assert.equal(subagentTools.length, 9);
+	assert.equal(subagentTools.length, 10);
 	assert.equal(tools.has("subagent_reconcile"), false);
 	for (const tool of subagentTools) assert.equal(tool.renderShell, "self", tool.name);
 });
@@ -4570,7 +4570,7 @@ test("subagent_list_agents and subagent_run in task mode launch a child with the
 	gentleAgents(pi, {}, harness.deps);
 	const { ctx, widget } = fakeContext();
 	await fire("session_start", ctx);
-	assert.deepEqual([...tools.keys()].sort(), ["bash_background", "job_list", "job_stop", "monitor", "orchestrator_consult", "orchestrator_list", "orchestrator_send_message", "orchestrator_session_id", "subagent_cancel", "subagent_continue", "subagent_list_agents", "subagent_list_tasks", "subagent_reply", "subagent_result", "subagent_run", "subagent_send_message", "subagent_status"]);
+	assert.deepEqual([...tools.keys()].sort(), ["bash_background", "job_list", "job_stop", "monitor", "orchestrator_consult", "orchestrator_list", "orchestrator_send_message", "orchestrator_session_id", "subagent_cancel", "subagent_consult", "subagent_continue", "subagent_list_agents", "subagent_list_tasks", "subagent_reply", "subagent_result", "subagent_run", "subagent_send_message", "subagent_status"]);
 	const listed = await tools.get("subagent_list_agents")!.execute("c0", {}, undefined, undefined, ctx);
 	assert.match(listed.content[0].text, /- explore \(global\): maps things/);
 
@@ -4837,6 +4837,36 @@ test("background runs return at once; status, result, send_message, cancel, and 
 	for (const name of ["subagent_status", "subagent_result"]) assert.match((await tools.get(name)!.execute("c10a", { task_id: "1" }, undefined, undefined, ctx)).content[0].text, new RegExp(`^Error: no task 1\\. Recent task ids: .*${id} \\(explore\\)`), name);
 	assert.match((await tools.get("subagent_continue")!.execute("c10b", { task_id: "1", prompt: "more" }, undefined, undefined, ctx)).content[0].text, new RegExp(`^Error: no task 1\\. Recent task ids: .*${id} \\(explore\\)`));
 	assert.match((await tools.get("subagent_run")!.execute("c11", { agent: "ghost", task: "x" }, undefined, undefined, ctx)).content[0].text, /no subagent named "ghost"\. Known: explore/);
+});
+
+test("subagent_consult reports what a child DID from its persisted thread, never its report, and fails closed on an unknown task", async () => {
+	const { pi, tools, fire } = fakePi();
+	const harness = deps();
+	const agentHome = join(home, ".pi", "agent");
+	gentleAgents(pi, {}, { ...harness.deps, agentHome });
+	const { ctx } = fakeContext();
+	await fire("session_start", ctx);
+	let thread = applyTaskEvent(emptyThread(), { type: TASK_EVENT.TOOL_START, callId: "t1", name: "read", args: { path: "lib/a.ts" } });
+	thread = applyTaskEvent(thread, { type: TASK_EVENT.TOOL_END, callId: "t1", output: "contents", isError: false });
+	thread = applyTaskEvent(thread, { type: TASK_EVENT.TOOL_START, callId: "t2", name: "bash", args: { command: "pnpm test" } });
+	thread = applyTaskEvent(thread, { type: TASK_EVENT.TOOL_END, callId: "t2", output: "1 failing\nmore", isError: true });
+	thread = applyTaskEvent(thread, { type: TASK_EVENT.NOTE, text: "docs contradict lib/a.ts:9" });
+	await saveTask(historyDir(home, agentHome), {
+		id: "consult-child", agent: "explore", mode: "task", prompt: "p", label: "p", cwd: "/r", parentSessionId: "earlier-session",
+		status: TASK_STATUS.COMPLETED, createdAt: 1000, startedAt: 1000, endedAt: 5000, model: "m", thinking: undefined,
+		sessionPath: null, error: null, result: "the report", lastStep: "done", lastActivityAt: 5000, turns: 1, toolCalls: 2, tokens: 5, cost: 0,
+	}, thread);
+	const consulted = await tools.get("subagent_consult")!.execute("x1", { task_id: "consult-child" }, undefined, undefined, ctx);
+	const body = consulted.content[0].text;
+	assert.match(body, /read lib\/a\.ts/);
+	assert.match(body, /\$ pnpm test/);
+	assert.match(body, /### Failures\n- bash — 1 failing/);
+	assert.match(body, /docs contradict lib\/a\.ts:9/);
+	assert.match(body, /subagent_result carries the report/);
+	assert.doesNotMatch(body, /the report\n/, "the digest never substitutes for the child's report");
+	const counts = consulted.details.activityDigest as { reads: number; failures: number; notes: number; truncated: boolean };
+	assert.deepEqual([counts.reads, counts.failures, counts.notes, counts.truncated], [1, 1, 1, false]);
+	assert.match((await tools.get("subagent_consult")!.execute("x2", { task_id: "nope" }, undefined, undefined, ctx)).content[0].text, /^Error: no task nope\./);
 });
 
 test("once the last task is done the card asks for one frame when its finished row expires, so an idle terminal clears it", async () => {

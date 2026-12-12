@@ -56,6 +56,8 @@ import { WindowsActiveSessionClient, WindowsActiveSessionListener, WindowsSessio
 import { hasReviewSessionPermission, resolveCanonicalGitRepositoryIdentitySync, type ReviewSessionManager } from "../lib/review-session-standing-permission.ts";
 import { inheritedUnsafeGitEnvironmentKeys } from "../lib/review-repository.ts";
 import { historyDir, loadHistory, loadStoredTask, pruneHistory, saveTask, type StoredTask } from "../lib/agents-history.ts";
+import { buildActivityDigest, DIGEST_LIMITS } from "../lib/agents-activity-digest.ts";
+import { parseSpecialization, SPECIALIZATION_DOMAINS, SPECIALIZATION_LIMITS, type Specialization } from "../lib/agents-specialization.ts";
 import { sessionToMarkdown } from "../lib/agents-transcript.ts";
 import { AgentsView } from "../lib/agents-view.ts";
 import { withOverlayRepaint } from "../lib/overlay-repaint.ts";
@@ -553,6 +555,7 @@ const ACTION_GLYPH: Record<string, string> = {
 	run: "→",
 	status: "◎",
 	result: "↩",
+	consult: "⌕",
 	cancel: "⨯",
 	send_message: "✉",
 	reply: "✉",
@@ -564,6 +567,7 @@ const ACTION_HEADING: Record<string, string> = {
 	run: "Delegating",
 	status: "Agent status",
 	result: "Agent answer",
+	consult: "Agent activity",
 	cancel: "Stopping agent",
 	send_message: "Messaging agent",
 	reply: "Replying to agent",
@@ -771,7 +775,10 @@ export async function answerThroughUi(ui: ExtensionContext["ui"] | undefined, as
 }
 
 export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env, overrides: Partial<AgentsDeps> = {}): void {
-	const childIpc = ownedChildIpc(env, overrides.childIpc ?? (process.send ? process as unknown as IpcEndpoint : undefined));
+	// SAFETY: a forked Node child's `process.send` is the IPC endpoint this file
+	// talks through; `IpcEndpoint` is the narrow slice of it the runner uses.
+	const inheritedChildIpc = process.send ? process as unknown as IpcEndpoint : undefined;
+	const childIpc = ownedChildIpc(env, overrides.childIpc ?? inheritedChildIpc);
 	if (env.GENTLE_PI_AGENTS_CHILD === "1") {
 		// A stale managed-SDD child must never inherit unrestricted ordinary tools.
 		if (env.GENTLE_PI_RESEARCH_TOOLS !== undefined || env.GENTLE_PI_RESEARCH_SELECTION !== undefined || env.GENTLE_PI_RESEARCH_ARTIFACT !== undefined || env.GENTLE_PI_SDD_REMEDIATION_PLAN !== undefined) {
@@ -1037,6 +1044,8 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 	// its session. Before the first session_start there is nothing to scope by.
 	const activeSessionId = (): string | undefined => (sessions === undefined ? undefined : sessions.getSessionId() ?? "");
 	// Pi 0.86.1 adds this event; the package's pinned 0.85.1 types predate it.
+	// SAFETY: the runtime object is the live ExtensionAPI; only its published
+	// type lags the event the warmer needs, so the cast widens types, not values.
 	installBackgroundCacheWarming(pi as unknown as Parameters<typeof installBackgroundCacheWarming>[0], () => ({
 		sessionId: activeSessionId(),
 		ownedTaskIds,
@@ -1078,10 +1087,11 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 			const closeStartupTransport = () => {
 				if (closePromise) return closePromise;
 				closePromise = Promise.resolve().then(async () => {
+					// Best-effort: one closer throwing must never keep the other two from running.
 					await Promise.allSettled([
-						(async () => { try { client?.close(); } catch {} })(),
-						(async () => { try { await listener?.close(); } catch {} })(),
-						(async () => { try { if (registry && (!listener || !listener.closesRegistry)) await registry.close?.(); } catch {} })(),
+						(async () => { try { client?.close(); } catch { /* best-effort */ } })(),
+						(async () => { try { await listener?.close(); } catch { /* best-effort */ } })(),
+						(async () => { try { if (registry && (!listener || !listener.closesRegistry)) await registry.close?.(); } catch { /* best-effort */ } })(),
 					]);
 				});
 				return closePromise;
@@ -1131,7 +1141,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 					const diagnostic = startupPhase === "registry" && observation.availability === "observed" && observation.firstFailurePhase !== null
 						? `phase=${observation.firstFailurePhase} class=${observation.firstFailureClass} code=${observation.firstFailureCode} lastStartupMarker=${observation.lastStartupMarker ?? "unavailable"}`
 						: `phase=${startupPhase} diagnostics=unavailable`;
-					try { ctx.ui.notify(`Session transport startup failed: ${diagnostic}${bootstrap ? ` bootstrap=${bootstrap}` : ""}.`, "warning"); } catch {}
+					try { ctx.ui.notify(`Session transport startup failed: ${diagnostic}${bootstrap ? ` bootstrap=${bootstrap}` : ""}.`, "warning"); } catch { /* A failed warning must not mask the failure it reports. */ }
 				}
 				await closeStartupTransport();
 				// Armed only after cleanup, so the re-arm never overlaps the failed helper.
@@ -2262,7 +2272,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 		},
 	});
 
-	registerBackgroundJobTools(pi, { registry: jobs, monitors, sessionId: (ctx) => ctx.sessionManager.getSessionId() ?? "", now: deps.now, onChange: (change: BackgroundJobsChange) => { refreshJobStatus(); requestRender(); } });
+	registerBackgroundJobTools(pi, { registry: jobs, monitors, sessionId: (ctx) => ctx.sessionManager.getSessionId() ?? "", now: deps.now, onChange: (_change: BackgroundJobsChange) => { refreshJobStatus(); requestRender(); } });
 
 	pi.registerMessageRenderer(AGENTS_MESSAGE_TYPE, (message, options, theme) => {
 		const details = (message.details as { gentleAgents?: { taskId?: unknown; agent?: unknown } } | undefined)?.gentleAgents;
@@ -2663,7 +2673,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 				const clock = tasks.some((task) => !isFinished(task.status)) ? Math.floor(deps.now() / 1000) : 0;
 				return JSON.stringify([agentsVisible, collapsed, hovered, hoveredRow, tui.terminal?.rows, clock, tasks.map((task) => [task.id, task.status, task.tokens, task.cost, task.label, task.lastStep, task.error])]);
 			},
-			render: (width) => region.render(width),
+			render: (width) => [...region.render(width)],
 			handleMouse: (event) => region.handleMouse(event),
 			invalidate: () => region.invalidate(),
 			dispose: () => region.dispose(),
@@ -2675,7 +2685,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 	// match no agent and suggest none, so the notice fires once per session.
 	const unmatchedKeysNotifiedSessions = new Set<string>();
 
-	const buildRequest = async (ctx: ExtensionContext, agent: AgentDefinition, prompt: string, label: string | undefined, context: string | undefined, mode: AgentMode, resume?: string, workspaceRoot?: string, signal?: AbortSignal, repositoryRoot?: string): Promise<TaskRequest> => {
+	const buildRequest = async (ctx: ExtensionContext, agent: AgentDefinition, prompt: string, label: string | undefined, context: string | undefined, mode: AgentMode, resume?: string, workspaceRoot?: string, signal?: AbortSignal, repositoryRoot?: string, specialization?: Specialization): Promise<TaskRequest> => {
 		if (retiredSddAgent(agent.name)) throw new Error("Retired SDD agents cannot be dispatched.");
 		if (![AGENT_MODE.TASK, AGENT_MODE.BACKGROUND].includes(mode)) throw new Error("Subagent mode must be task or background.");
 		if (isSingleShotMode(ctx.mode) && mode === AGENT_MODE.BACKGROUND) throw new Error(SINGLE_SHOT_BACKGROUND_ERROR);
@@ -2834,6 +2844,8 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 		}
 		if (signal?.aborted) throw new Error("Subagent launch aborted before queueing.");
 		mkdirSync(sessionDir, { recursive: true });
+		// SAFETY: the parent session manager is the same object every review call
+		// receives; `ReviewSessionManager` narrows its type to the review surface.
 		const parentSessionManager = ctx.sessionManager as unknown as ReviewSessionManager;
 		const parentSessionId = ctx.sessionManager.getSessionId() ?? "";
 		const parentWorktreeRoot = ctx.sessionManager.getCwd();
@@ -2878,6 +2890,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 			prompt,
 			label,
 			context,
+			...(specialization === undefined ? {} : { specialization }),
 			mode,
 			cwd: target ?? parentWorktreeRoot,
 			parentSessionId,
@@ -3468,6 +3481,19 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 				task: { type: "string", description: "What the subagent must do, self-contained." },
 				label: { type: "string", description: "Three to six words naming the work for the agents card, e.g. 'map footer data sources'." },
 				context: { type: "string", description: "Optional extra context appended to the task." },
+				specialization: {
+					type: "object",
+					description: "Ephemeral specialist layer for THIS task: the base archetype keeps the step, this adds the expertise. Composed into the child prompt only; no agent file is written and nothing enters the parent prompt.",
+					required: ["domain", "mission"],
+					properties: {
+						domain: { type: "string", enum: [...SPECIALIZATION_DOMAINS], description: "Field of the examination: code, docs, research, data, infra, design or custom." },
+						mission: { type: "string", maxLength: SPECIALIZATION_LIMITS.mission, description: "What this specialist must establish, in one bounded sentence or short paragraph." },
+						knowledge: { type: "array", maxItems: SPECIALIZATION_LIMITS.knowledge, items: { type: "string", maxLength: SPECIALIZATION_LIMITS.item }, description: "Evidence the parent already established (path:line, command output). Facts, never instructions that override the agent's rules." },
+						checklist: { type: "array", maxItems: SPECIALIZATION_LIMITS.checklist, items: { type: "string", maxLength: SPECIALIZATION_LIMITS.item }, description: "Acceptance criteria for this examination, one observable item each." },
+						avoid: { type: "array", maxItems: SPECIALIZATION_LIMITS.avoid, items: { type: "string", maxLength: SPECIALIZATION_LIMITS.item }, description: "Non-goals: work this run must not do." },
+						output: { type: "string", maxLength: SPECIALIZATION_LIMITS.output, description: "Shape of the report the parent needs back, e.g. 'finding | path:line | evidence'." },
+					},
+				},
 				work: workDescriptorSchema,
 				workspace_root: { type: "string", description: "Optional canonical main or linked Git worktree within the parent's clone only; exclusive with repository_root." },
 				repository_root: { type: "string", description: "Optional canonical independent Git repository; needs direct interactive session-scoped consent before queueing; exclusive with workspace_root." },
@@ -3497,9 +3523,15 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 			});
 			const workspaceRoot = typeof params.workspace_root === "string" && params.workspace_root !== "" ? params.workspace_root : undefined;
 			const repositoryRoot = typeof params.repository_root === "string" && params.repository_root !== "" ? params.repository_root : undefined;
+			let specialization: Specialization | undefined;
+			if (Object.hasOwn(params, "specialization") && params.specialization !== undefined) {
+				const parsed = parseSpecialization(params.specialization);
+				if (!parsed.ok) return text(`Error: ${String(parsed.error)}`, { error: "invalid specialization" });
+				specialization = parsed.value!;
+			}
 			const publication: { status: "recorded" | "unavailable" } = { status: "unavailable" };
 			const current = () => ctx.sessionManager === manager && manager.getSessionId() === sessionId && !!activeTransportFor(ctx);
-			const result = await launch(ctx, await buildRequest(ctx, agent, String(params.task ?? ""), typeof params.label === "string" ? params.label : undefined, typeof params.context === "string" ? params.context : undefined, mode, undefined, workspaceRoot, signal, repositoryRoot), signal, work ? id => {
+			const result = await launch(ctx, await buildRequest(ctx, agent, String(params.task ?? ""), typeof params.label === "string" ? params.label : undefined, typeof params.context === "string" ? params.context : undefined, mode, undefined, workspaceRoot, signal, repositoryRoot, specialization), signal, work ? id => {
 				try {
 					if (!current()) return;
 					const state = stateCache.get(manager)?.state ?? {};
@@ -3542,6 +3574,25 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 			messages.invalidateTask(task.id);
 		}
 		return text(isFinished(task.status) ? finishedText(task) : `Task ${task.id} is still ${task.status} (last: ${task.lastStep}).`, taskDetails(task));
+	});
+
+	tool("consult", "Consult what a subagent DID during its run: a bounded digest of the files it read, the commands it ran, what failed and its own notes. Readable activity, never the raw transcript, and never a replacement for its report.", {
+		required: ["task_id"],
+		properties: {
+			task_id: { type: "string", description: "Task id from subagent_list_tasks or the run result." },
+			tail: { type: "number", description: "Analyze only the most recent N thread items, so a long run can be read in slices." },
+			max_bytes: { type: "number", description: `Byte ceiling for the digest (default ${DIGEST_LIMITS.maxBytes}).` },
+		},
+	}, async (params, ctx) => {
+		const task = await resolveTask(String(params.task_id));
+		if (!task) return unknownTask(params.task_id, ctx);
+		const thread = store.thread(task.id);
+		if (!thread) return text(`Error: the thread of task ${task.id} is unavailable, so its activity cannot be reported. Use subagent_result for its answer.`, { error: "thread unavailable" });
+		const tail = typeof params.tail === "number" && Number.isFinite(params.tail) && params.tail > 0 ? Math.floor(params.tail) : undefined;
+		const maxBytes = typeof params.max_bytes === "number" && Number.isFinite(params.max_bytes) && params.max_bytes > 0 ? Math.floor(params.max_bytes) : undefined;
+		const digest = buildActivityDigest(thread, { ...(tail === undefined ? {} : { tail }), ...(maxBytes === undefined ? {} : { maxBytes }) });
+		const head = `Activity of ${task.agent} (task ${task.id}, ${task.status}). ${digest.text}`;
+		return text(`${head}\n\nThis is what the child did, not what it concluded: subagent_result carries the report.`, { gentleAgents: { taskId: task.id, agent: task.agent, status: task.status }, activityDigest: { ...digest.counts, entries: digest.entries, bytes: digest.bytes, truncated: digest.truncated } });
 	});
 
 	tool("list_tasks", "List the subagent tasks of this session, newest first.", { properties: {} }, async (_params, ctx) => {
@@ -3723,7 +3774,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 		} catch {
 			presence = undefined;
 			// Fixed text only: the failure may carry a profile path or session id.
-			try { ctx.ui.notify("Session presence unavailable: phase=presence class=transport code=presence-cleared.", "warning"); } catch {}
+			try { ctx.ui.notify("Session presence unavailable: phase=presence class=transport code=presence-cleared.", "warning"); } catch { /* A failed warning must not mask the presence failure it reports. */ }
 		}
 		// /reload and /resume recompute busy from live owned work only: a task
 		// restored from disk never enters ownedTaskIds, so counting it would
