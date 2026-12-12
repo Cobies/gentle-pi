@@ -300,13 +300,21 @@ for (const showRose of [false, true]) for (const showTextLogo of [false, true]) 
 			process.stdout.emit("resize");
 			t.mock.timers.tick(150);
 			const minimal = stripAnsi(header!.render(80).join("\n"));
-			assert.doesNotMatch(minimal, /[\u2800-\u28ff]/);
+			assert.equal(/[\u2800-\u28ff]/.test(minimal), showRose, "minimal mode draws the mascot when its rows fit");
 			assert.equal(/█/.test(minimal), showTextLogo, "minimal mode keeps the wordmark at 80 columns");
 			assert.equal(/✦ Cobies ✦/.test(minimal), false, "the label only appears when the wordmark cannot fit");
 			if (showTextLogo) {
 				const wideMinimal = stripAnsi(header!.render(160).join("\n"));
 				assert.equal(/[▒▄▀█]/.test(wideMinimal), true);
 			}
+			process.stdout.rows = 22;
+			process.stdout.emit("resize");
+			t.mock.timers.tick(150);
+			const tightMinimal = stripAnsi(header!.render(80).join("\n"));
+			assert.equal(/[\u2800-\u28ff]/.test(tightMinimal), showRose,
+				"a 22-row terminal still draws the mascot");
+			assert.equal(/█/.test(tightMinimal), showRose ? false : showTextLogo,
+				"with the mascot drawn, the wordmark yields before both artworks stop fitting");
 			assert.deepEqual(writes, [], "Pi owns stdout during startup and resize");
 		} finally {
 			shutdown!();

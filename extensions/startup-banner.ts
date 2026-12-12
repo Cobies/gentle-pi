@@ -836,7 +836,7 @@ export default function (pi: ExtensionAPI) {
           /** Renders the persistent header grid; memoized per width, tick, mode and stats so static passes reuse the built lines. */
           render(width: number): string[] {
             if (state.mode === "skip") return [];
-            const headerKey = `${width}|${tick}|${state.mode}|${gitBranch}|${mcpServersCount}|${extensionsCount}|${packagesCount}|${backgroundAgentsCount}|${ctx.cwd}|${skills.length}|${customTools.length}`;
+            const headerKey = `${width}|${tick}|${state.mode}|${process.stdout.rows ?? 0}|${gitBranch}|${mcpServersCount}|${extensionsCount}|${packagesCount}|${backgroundAgentsCount}|${ctx.cwd}|${skills.length}|${customTools.length}`;
             if (headerCache?.key === headerKey) return headerCache.out;
 
             const flashStartTick = 10;
@@ -858,7 +858,16 @@ export default function (pi: ExtensionAPI) {
             b.center(width);
 
             if (state.mode === "minimal") {
-              if (bannerConfig.showTextLogo) {
+              // A short terminal used to show only the wordmark, so the mascot
+              // never appeared on a 20-29 row window. The mascot is the identity
+              // now: draw it whenever its 16 rows fit, and add the wordmark only
+              // when the two artworks still fit together.
+              const minimalRows = process.stdout.rows ?? 0;
+              const mascotRows = mascotBase.lines.length;
+              const showMascot = bannerConfig.showRose && width >= mascotBase.width + 2 && minimalRows >= mascotRows + 2;
+              const showLogo = bannerConfig.showTextLogo
+                && (!showMascot || minimalRows >= mascotRows + logoBase.lines.length + 2);
+              if (showLogo) {
                 if (width >= logoBase.width + 2) {
                   for (let logoI = 0; logoI < logoBase.lines.length; logoI++) {
                     const logoLine = logoBase.lines[logoI];
@@ -873,6 +882,15 @@ export default function (pi: ExtensionAPI) {
                   b.add("accent", "✦ ");
                   b.add("value", "Cobies");
                   b.add("accent", " ✦");
+                  b.center(width);
+                }
+              }
+              if (showMascot) {
+                b.addRow();
+                b.center(width);
+                for (const roseLine of mascotBase.lines) {
+                  b.addRow();
+                  b.add("rose", roseLine);
                   b.center(width);
                 }
               }
