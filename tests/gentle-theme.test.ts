@@ -252,6 +252,82 @@ test("bundled Gentleman-Cute Pi theme defines complete brand and restrained colo
 	assert.equal(theme.export?.infoBg, "infoBg");
 });
 
+test("bundled Cobies Pi theme is available under its exact name", () => {
+	const theme = readJson<GentleThemeJson>(
+		join(PACKAGE_ROOT, "themes", "Cobies.json"),
+	);
+
+	assert.equal(theme.name, "Cobies");
+});
+
+test("bundled Cobies Pi theme maps the logo palette and defines all required colors", () => {
+	const theme = readJson<GentleThemeJson>(
+		join(PACKAGE_ROOT, "themes", "Cobies.json"),
+	);
+	const vars = theme.vars ?? {};
+	const colors = theme.colors ?? {};
+
+	assert.deepEqual(
+		REQUIRED_THEME_COLOR_KEYS.filter((key) => !(key in colors)),
+		[],
+	);
+	assert.deepEqual(
+		["scrollbarThumb", "searchMatchBg", "searchMatchText", "thinkingMax"].filter(
+			(key) => !(key in colors),
+		),
+		[],
+	);
+
+	// The logo palette: mint frames, cyan fur, magenta lens mark, night-navy canvas.
+	assert.equal(vars.accent, "#00FBA3");
+	assert.equal(vars.cyan, "#00CDF6");
+	assert.equal(vars.magenta, "#FF2DDE");
+	assert.equal(vars.bg, "#080E19");
+	assert.equal(vars.text, "#F2F8FB");
+
+	// No rose remains: the retired Gentleman-Cute accent must not survive here.
+	assert.notEqual(resolveThemeColor(theme, "accent"), "#F095C8");
+	assert.notEqual(resolveThemeColor(theme, "accent"), "#FFB1DD");
+
+	// The user prompt gets its own tinted surface, distinct from the background.
+	assert.equal(colors.userMessageBg, "userMessageBg");
+	assert.notEqual(
+		resolveThemeColor(theme, "userMessageBg"),
+		vars.bg,
+		"the user prompt must stand apart from the background",
+	);
+
+	assertResolvedThemeColor(theme, "accent", "#00FBA3");
+	assertResolvedThemeColor(theme, "borderAccent", "#5CFFC6");
+	assertResolvedThemeColor(theme, "selectedBg", "#0F2C3E");
+	assertResolvedThemeColor(theme, "text", "#F2F8FB");
+	assertResolvedThemeColor(theme, "success", "#3DFFB0");
+	assertResolvedThemeColor(theme, "warning", "#FFC857");
+	assertResolvedThemeColor(theme, "error", "#FF5C7A");
+	assertResolvedThemeColor(theme, "muted", "#7E96AE");
+	assertResolvedThemeColor(theme, "searchMatchBg", "#C110A8");
+	assertResolvedThemeColor(theme, "toolTitle", "#00CDF6");
+	assertResolvedThemeColor(theme, "mdHeading", "#5CFFC6");
+	assertResolvedThemeColor(theme, "mdLink", "#00CDF6");
+	assertResolvedThemeColor(theme, "mdCode", "#FF2DDE");
+	assertResolvedThemeColor(theme, "mdQuoteBorder", "#00A86B");
+	assertResolvedThemeColor(theme, "mdListBullet", "#00FBA3");
+	assertResolvedThemeColor(theme, "toolDiffAdded", "#3DFFB0");
+	assertResolvedThemeColor(theme, "toolDiffRemoved", "#FF5C7A");
+	assertResolvedThemeColor(theme, "syntaxKeyword", "#00FBA3");
+	assertResolvedThemeColor(theme, "syntaxFunction", "#00CDF6");
+	assertResolvedThemeColor(theme, "syntaxString", "#FFC857");
+	assertResolvedThemeColor(theme, "syntaxNumber", "#FF8AE8");
+	assertResolvedThemeColor(theme, "syntaxType", "#7FE6FF");
+	assertResolvedThemeColor(theme, "syntaxOperator", "#00B0D7");
+	assertResolvedThemeColor(theme, "thinkingXhigh", "#FF2DDE");
+	assertResolvedThemeColor(theme, "thinkingMax", "#5CFFC6");
+	assertResolvedThemeColor(theme, "bashMode", "#00CDF6");
+	assert.equal(theme.export?.pageBg, "bg");
+	assert.equal(theme.export?.cardBg, "bgElement");
+	assert.equal(theme.export?.infoBg, "infoBg");
+});
+
 test("bundled Pi theme is named exactly Gentle and defines all required colors", () => {
 	const theme = readJson<GentleThemeJson>(
 		join(PACKAGE_ROOT, "themes", "Gentle.json"),
