@@ -199,6 +199,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Pi replays finished history as `/responses` input items that carry output-only fields.
+// NaN refuses them as input parameters (`Unknown parameter: 'input[N].status'`, HTTP 400),
+// so the first turn after switching to a GPT 6.x model failed before any tool could run.
+const RESPONSES_OUTPUT_ONLY_FIELDS = ["status", "phase"] as const;
+
+/**
+ * Drops the output-only `/responses` fields NaN refuses as input parameters, leaving every
+ * other byte of the request from Pi's builder alone. A body it cannot read is returned as is.
+ */
+export function stripResponsesOutputOnlyFields(requestBody: string): string {
+	let payload: unknown;
+	try {
+		payload = JSON.parse(requestBody);
+	} catch {
+		return requestBody;
+	}
+	if (!isRecord(payload) || !Array.isArray(payload.input)) return requestBody;
+
+	let stripped = false;
+	const input = payload.input.map((item) => {
+		if (!isRecord(item)) return item;
+		const kept: Record<string, unknown> = { ...item };
+		for (const field of RESPONSES_OUTPUT_ONLY_FIELDS) {
+			if (!Object.hasOwn(kept, field)) continue;
+			delete kept[field];
+			stripped = true;
+		}
+		return kept;
+	});
+	return stripped ? JSON.stringify({ ...payload, input }) : requestBody;
+}
+
+/** Sanitizes the `/responses` body in flight; every other fetch behavior stays untouched. */
+function withResponsesBodySanitizer<T extends { fetch?: typeof fetch }>(options: T): T {
+	const delegate = options.fetch ?? globalThis.fetch;
+	const sanitizing = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+		const body = init?.body;
+		return delegate(input, typeof body === "string" ? { ...init, body: stripResponsesOutputOnlyFields(body) } : init);
+	};
+	return { ...options, fetch: sanitizing as typeof fetch };
+}
+
 /** Returns undefined on an unusable response; an empty data array is authoritative. */
 async function fetchLiveModelIds(options: {
 	apiKey?: string;
@@ -302,6 +344,9 @@ export function createNanProviderConfig(options: NanProviderOptions = {}): Provi
 			stream: Provider<NanProviderApi>["stream"];
 			streamSimple: Provider<NanProviderApi>["streamSimple"];
 		};
+	// Only the `/responses` body needs sanitizing; completions keeps Pi's request untouched.
+	const requestOptionsFor = <T extends { fetch?: typeof fetch }>(api: NanProviderApi | undefined, options: T): T =>
+		api === "openai-responses" ? withResponsesBodySanitizer(options) : options;
 	return {
 		id: NAN_PROVIDER_ID,
 		name: "NaN",
@@ -331,8 +376,10 @@ export function createNanProviderConfig(options: NanProviderOptions = {}): Provi
 			baseUrl: NAN_PROVIDER_BASE_URL, api: model.api === "openai-responses" ? "openai-responses" : "openai-completions",
 		})),
 		refreshModels: (context) => config.refreshModels(context),
-		stream: (model, context, streamOptions) => streams(model.api).stream(model, context, streamOptions),
-		streamSimple: (model, context, streamOptions) => streams(model.api).streamSimple(model, context, streamOptions),
+		stream: (model, context, streamOptions) =>
+			streams(model.api).stream(model, context, requestOptionsFor(model.api, streamOptions)),
+		streamSimple: (model, context, streamOptions) =>
+			streams(model.api).streamSimple(model, context, requestOptionsFor(model.api, streamOptions)),
 	};
 }
 
