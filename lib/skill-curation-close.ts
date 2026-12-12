@@ -214,14 +214,15 @@ export function listCurationSkills(root: string, limit = 200): string[] {
  * name, and through an MCP server as `mcp__<server>__<tool>`; comparing the whole string
  * stayed silent for every qualified close, which is indistinguishable from no trigger at
  * all. Only a leaf that is itself a close tool counts, so `mcp__engram__mem_save` never
- * fires it, and neither do the lookalikes `mem_session_end_v2`, `not_mem_session_end` or a
- * malformed `mcp__<tool>` that names no server.
+ * fires it, and neither do the lookalikes `mem_session_end_v2`, `not_mem_session_end`, or a
+ * qualification that names no server at all (`mcp__<tool>`, `mcp____<tool>`) -- Pi's own
+ * parser requires both segments, so accepting them would invent a trigger.
  */
 export function memoryCloseToolName(toolName: string): string | undefined {
 	if (typeof toolName !== "string") return undefined;
 	if (SKILL_CURATION_CLOSE_TOOLS.includes(toolName)) return toolName;
 	const segments = toolName.split(MCP_TOOL_SEPARATOR);
-	if (segments.length < 3 || segments[0] !== MCP_TOOL_PREFIX) return undefined;
+	if (segments.length < 3 || segments[0] !== MCP_TOOL_PREFIX || segments[1] === "") return undefined;
 	const leaf = segments.at(-1) ?? "";
 	return SKILL_CURATION_CLOSE_TOOLS.includes(leaf) ? leaf : undefined;
 }

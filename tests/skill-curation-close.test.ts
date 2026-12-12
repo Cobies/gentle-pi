@@ -11,6 +11,7 @@ import {
 	SKILL_CURATION_ROOT_ENV,
 	curationSurfaceEntries,
 	listCurationSkills,
+	memoryCloseToolName,
 	resolveSkillCurationRoot,
 	shouldNudgeSkillCuration,
 	skillCurationNudgeText,
@@ -384,24 +385,50 @@ test("a second close in the same session is silent", async () => {
 	assert.equal(sent.length, 1, "one nudge per session, whatever close tool follows it");
 });
 
+test("memoryCloseToolName is total, and a qualification with no server is silent", () => {
+	for (const toolName of ["", "__", "mcp__", "mcp____", "mcp___", "\u0000", "a".repeat(100000),
+		"__".repeat(50000) + "mem_session_end", "mcp__mem_session_end"]) {
+		assert.equal(memoryCloseToolName(toolName), undefined, JSON.stringify(toolName.slice(0, 24)));
+		assert.equal(shouldNudgeSkillCuration({ toolName, isChild: false, alreadyNudged: false }), false);
+	}
+	// Pi's own parser requires a non-empty server: `mcp____mem_session_end` names none.
+	assert.equal(memoryCloseToolName("mcp____mem_session_end"), undefined);
+	// An unusually long but well-formed server still resolves, so the guard rejects only the empty one.
+	assert.equal(memoryCloseToolName("mcp__" + "s".repeat(50000) + "__mem_session_end"), "mem_session_end");
+});
+
 // The MCP qualification is a transport detail, not a second trigger: the once-per-session
 // rule must hold across the bare and qualified spellings of the same close.
-test("an MCP-qualified close nudges among mixed spellings exactly once", async () => {
+test("the mixed-spelling close claims the session on its FIRST close", async () => {
 	const { home, configHome } = fixture();
 	const root = join(home, "skills");
 	const { sent, toolCall } = harness({ GENTLE_PI_SKILL_CURATION_ROOT: root, GENTLE_PI_CONFIG_HOME: configHome });
 	const cwd = mkdtempSync(join(tmpdir(), "skill-curation-cwd-"));
 	scratchRoots.push(cwd);
-	const ctx = sessionContext(cwd, "mcp-close-session");
-	for (const toolName of ["mcp__engram__mem_session_summary", "mem_session_end", "mcp__engram__mem_session_end", "mcp__engram__mem_save"]) {
-		try { await toolCall({ toolName, input: {} }, ctx); } catch { /* Advisory only. */ }
-	}
-	assert.equal(sent.length, 1, "one nudge, whichever spelling closes the session first");
+	const ctx = sessionContext(cwd, "mcp-claim-first");
+	await toolCall({ toolName: "mcp__engram__mem_session_end", input: {} }, ctx);
+	assert.equal(sent.length, 1, "the qualified spelling alone fires");
 	assert.equal(sent[0].message.customType, "gentle-pi.skill-curation");
 	assert.ok(String(sent[0].message.content).includes(root), "the message names the resolved root");
+	await toolCall({ toolName: "mem_session_end", input: {} }, ctx);
+	assert.equal(sent.length, 1, "the bare spelling cannot claim a second nudge");
 });
 
-test("a child session is never nudged", async () => {	const { home, configHome } = fixture();
+// A suppressed close must not spend the once-per-session claim: the next close still nudges.
+test("the aborted and root-less paths suppress without claiming the session", async () => {
+	const { home, configHome } = fixture();
+	const { sent, toolCall } = harness({ GENTLE_PI_SKILL_CURATION_ROOT: join(home, "skills"), GENTLE_PI_CONFIG_HOME: configHome });
+	const cwd = mkdtempSync(join(tmpdir(), "skill-curation-cwd-"));
+	scratchRoots.push(cwd);
+	const aborted = { ...sessionContext(cwd, "aborted-session"), signal: { aborted: true } } as ExtensionContext;
+	await toolCall({ toolName: "mem_session_end", input: {} }, aborted);
+	assert.equal(sent.length, 0, "an aborted session is not nudged");
+	await toolCall({ toolName: "mcp__engram__mem_session_end", input: {} }, sessionContext(cwd, "aborted-session"));
+	assert.equal(sent.length, 1, "the suppressed close left no claim, so the next close still nudges");
+});
+
+test("a child session is never nudged", async () => {
+	const { home, configHome } = fixture();
 	const sent = await closeToolCall({ GENTLE_PI_SKILL_CURATION_ROOT: join(home, "skills"), GENTLE_PI_CONFIG_HOME: configHome, GENTLE_PI_AGENTS_CHILD: "1" }, "mem_session_end", "child");
 	assert.deepEqual(sent, []);
 });
