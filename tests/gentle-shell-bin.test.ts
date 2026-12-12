@@ -2495,14 +2495,14 @@ test("the provisioning marker write leaves no stray temp file behind", (t) => {
 	assert.deepEqual(readdirSync(configDir), ["config.json"]);
 });
 
-// --- default Gentleman-Cute theme -------------------------------------------
+// --- default Cobies theme ---------------------------------------------------
 
-test("a freshly bootstrapped home defaults to the Gentleman-Cute theme", (t) => {
+test("a freshly bootstrapped home defaults to the Cobies theme", (t) => {
 	const f = fixture(t);
 	const result = run(f.env, ["--mode", "rpc"]);
 	assert.equal(result.status, 0, result.stderr);
 	const settings = JSON.parse(readFileSync(join(f.gentleShellHome, "settings.json"), "utf8"));
-	assert.equal(settings.theme, "Gentleman-Cute");
+	assert.equal(settings.theme, "Cobies");
 });
 
 test("automatic setup never overwrites a theme the home already declared", (t) => {
@@ -2537,7 +2537,7 @@ test("gentle-shell --link setup never touches the home's theme", (t) => {
 	assert.equal(settings.theme, undefined, "link mode must never gain a theme from gentle-shell's own default-theme logic");
 });
 
-test("automatic setup replaces a theme gentle-ai wrote into a home that had none with the default Gentle Shell theme", (t) => {
+test("automatic setup replaces a theme gentle-ai wrote into a home that had none with the default Cobies theme", (t) => {
 	const f = fixture(t);
 	const target = join(f.root, "theme-home");
 	mkdirSync(target, { recursive: true });
@@ -2551,12 +2551,12 @@ test("automatic setup replaces a theme gentle-ai wrote into a home that had none
 	const result = run(env, ["--home", target, "--mode", "rpc"]);
 	assert.equal(result.status, 0, result.stderr);
 	const settings = JSON.parse(readFileSync(join(target, "settings.json"), "utf8"));
-	assert.equal(settings.theme, "Gentleman-Cute");
+	assert.equal(settings.theme, "Cobies");
 });
 
 // R3-theme-enforcement-dead-on-fresh-home: on a brand-new home, the isolated
 // bootstrap (installIsolatedTuiModeSetting) already writes "theme":
-// "Gentleman-Cute" into settings.json *before* auto-provisioning's gentle-ai
+// "Cobies" into settings.json *before* auto-provisioning's gentle-ai
 // spawn ever runs — so the snapshot runSetupFlow takes right before that
 // spawn already has a theme, and a naive "only act when the home had no
 // theme before the spawn" check would never fire, letting gentle-ai's own
@@ -2570,7 +2570,7 @@ test("automatic setup restores the bootstrapped default theme when gentle-ai ove
 	const result = run(env, ["--mode", "rpc"]);
 	assert.equal(result.status, 0, result.stderr);
 	const settings = JSON.parse(readFileSync(join(f.gentleShellHome, "settings.json"), "utf8"));
-	assert.equal(settings.theme, "Gentleman-Cute");
+	assert.equal(settings.theme, "Cobies");
 });
 
 test("automatic setup restores the home's own theme when gentle-ai overwrites it", (t) => {
@@ -2612,7 +2612,7 @@ test("a fresh isolated home excludes Pi's builtin codemode, and a second launch 
 	const settings = JSON.parse(settingsText(f.gentleShellHome));
 	assert.deepEqual(settings.extensions, [CODEMODE_EXCLUSION]);
 	assert.equal(settings.tuiMode, "fullscreen");
-	assert.equal(settings.theme, "Gentleman-Cute");
+	assert.equal(settings.theme, "Cobies");
 
 	const before = settingsText(f.gentleShellHome);
 	const second = run(f.env, ["--mode", "rpc"]);
