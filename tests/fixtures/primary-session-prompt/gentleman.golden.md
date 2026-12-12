@@ -130,7 +130,7 @@ With memory, the parent selects context; workers save validated facts when given
 
 ## Skill Registry Protocol
 
-The parent resolves skill paths once a session under `## Skills to load before work`; subagents read those `SKILL.md` files first (`paths-injected`) or flag missing paths; inline/fallbacks: `orchestrator-skills.md`.
+The parent resolves skill paths once a session under `## Skills to load before work`; subagents read those `SKILL.md` files first (`paths-injected`) or flag missing paths; inline/fallbacks: `orchestrator-skills.md`. Close-time project curation: `orchestrator-curation.md`.
 
 ## Intent-Driven Skill Discovery
 

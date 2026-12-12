@@ -38,9 +38,12 @@ export interface ChildLike {
 	send?(message: Record<string, unknown>, callback?: (error: Error | null) => void): boolean;
 	disconnect?(): void;
 	channel?: { unref?(): void };
-	on(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
-	on(event: "error", listener: (error: Error) => void): unknown;
-	on(event: "spawn" | "message" | "disconnect", listener: (...args: unknown[]) => void): unknown;
+	// `on` returns the emitter in Node, so `this` is the accurate return here (it is what
+	// `ChildProcess.on()` publishes); no caller reads it. A narrowed named type breaks the
+	// real-process callers and `void` breaks the test doubles' casts.
+	on(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+	on(event: "error", listener: (error: Error) => void): this;
+	on(event: "spawn" | "message" | "disconnect", listener: (...args: unknown[]) => void): this;
 }
 
 export interface SpawnOptions {

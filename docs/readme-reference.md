@@ -1013,6 +1013,80 @@ At startup, `gentle-pi` installs and refreshes only hash-proven delegation and r
 
 Saved model routing is applied separately; these installation commands do not change model settings. Optional ODD research depends on active, authorized tools. Verify source-backed findings, cite the sources actually retrieved, and disclose unavailable evidence instead of treating tool inventory as proof or inventing citations. Research is read-only; unavailable evidence pauses only decisions that depend on it. A source checkout edit does not activate an already installed package; activate the updated package separately before expecting changes in a new session.
 
+### Step archetypes and dynamic specialists
+
+The agents are two layers, and only the second is per case. The package-owned generic agents are STEP archetypes: `gentle-ai-explore` examines without writing, `gentle-ai-worker` applies one bounded change, and `gentle-ai-verify` verifies independently; `jd-*` and `review-*` are archetypes of the same kind. They mark a step of the process and keep their rules, tool allowlists, model routing, admission checks and report handling.
+
+A dynamic specialist is one of those archetypes plus an ephemeral specialization for a single launch. The archetype file still owns the step; the specialization adds what this particular case needs — the field of the examination, what to establish, the evidence the parent already gathered, the acceptance criteria, the non-goals and the shape of the report. Because it travels inside that child's prompt, no new agent file appears, nothing is written to the repository, and the parent's own prompt never contains it. A launch without a specialization composes exactly as it did before the option existed.
+
+`subagent_run` accepts it as `specialization`, validated at the tool boundary:
+
+| Field | Contract |
+| :--- | :--- |
+| `domain` | required, one of `code`, `docs`, `research`, `data`, `infra`, `design`, `custom` |
+| `mission` | required, 700 characters |
+| `knowledge` | at most 8 entries of 280 characters, evidence the parent already established (`path:line`, command output) |
+| `checklist` | at most 6 entries of 280 characters, one observable acceptance criterion each |
+| `avoid` | at most 4 entries of 280 characters, the non-goals of this run |
+| `output` | 700 characters, the shape of the report the parent needs back |
+| rendered block | 8192 UTF-8 bytes |
+
+A value of the wrong type, or one over a bound, is refused with the reason — and, for a bound, the limit — instead of being cut; blank and duplicate list entries are dropped. The block renders as its own `## Dynamic specialization` section — domain, its one-line guidance, mission, established evidence, checklist, non-goals, output contract — and composes after the task and the optional `## Context`. `subagent_continue` takes no specialization.
+
+```json
+{
+  "agent": "gentle-ai-explore",
+  "task": "Check whether the refresh-token path can mint a session without a rotation.",
+  "specialization": {
+    "domain": "code",
+    "mission": "Establish whether a refresh can leave two valid sessions behind.",
+    "knowledge": ["src/auth/session.ts:112 stores the rotated token after the write"],
+    "checklist": ["Name every write that replaces a refresh token", "State the observed window between both writes"],
+    "avoid": ["Do not change code or tests"],
+    "output": "finding | path:line | evidence | verdict"
+  }
+}
+```
+
+`subagent_consult` reads one persisted thread back as a bounded digest of what the child DID. Its sections, in this order and each omitted when empty: `Reads`, `Commands`, `Writes`, `Web`, `Memory`, `Delegation`, `Failures`, `Notes`, `Other`, with tools classified by name (`mem_*` in `Memory`, `subagent_*` in `Delegation`, anything unrecognized in `Other`). Entries are deduplicated with a `(×n)` repeat count and clipped, at most 20 per section and 160 characters per entry, and a section that overflows ends with `… and N more`. The whole digest is capped at 8192 UTF-8 bytes by default (`max_bytes`, floor 256) and truncated with an explicit marker naming the ceiling when it does not fit; `tail` analyzes only the most recent N thread items, and the digest reports how many earlier items the thread limit dropped.
+
+```text
+subagent_consult({ task_id: "t-9f2c", tail: 40 })
+
+## Activity digest
+
+14 tool calls · 2 failed · last 40 of 96 thread items
+
+### Reads
+- read src/auth/session.ts
+- grep "refreshToken" in src/auth
+
+### Commands
+- $ node --experimental-strip-types --test tests/auth.test.ts
+
+### Failures
+- bash — AssertionError: expected 401, got 200
+
+### Notes
+- The refresh path is covered by no test under tests/auth.
+```
+
+It answers what the child did, never what it concluded: `subagent_result` still carries the report, and a task whose thread is gone answers with an error naming that tool. Nothing from the thread reaches the parent unless it calls `subagent_consult`.
+
+Project skills stay in `<cwd>/skills/<slug>/SKILL.md`, a root the registry scans and the repository can version. `.atl/` is generated output, and `.atl/.gitignore` holds `*`, so a skill written only under `.atl/skills` is found by the next scan but does not survive the repository (see [Skill registry](#skill-registry)).
+
+### Close-time skill curation
+
+A close can leave domain knowledge behind that a future session would otherwise rediscover: a thesis and its citation contract, a regulatory corpus, a codebase's API invariant. `skill-curator` is the archetype for that one step.
+
+- **When.** Closing a unit whose work established durable, non-obvious, domain-specific knowledge. Not for routine fixes, formatting, dependency bumps, or knowledge already in the diff, the tests, or an existing skill.
+- **How.** Exactly one delegated run, once per close. Its task carries `## Allowed edit surfaces` naming `skills/**` (or a narrower skills path); the curator is a bounded writer and writes nothing outside that section. A run without the section stops and reports the missing surfaces.
+- **What.** Zero to three skills, each at `<cwd>/skills/<slug>/SKILL.md` with the frontmatter `skills/skill-creator` defines. "No skill is warranted" is a valid, reported outcome — an invented skill is not.
+- **Registration.** The `.atl` scan indexes the new directory; when the watcher was not running, `/skill-registry:refresh` rebuilds it. Neither the curator nor the parent ever edits `.atl/skill-registry.md` by hand.
+- **Never in `session_shutdown`.** That handler is deliberately synchronous and already delays close: curation runs in the ODD close step or through an explicit request.
+
+The full procedure is the lazy addon `assets/orchestrator-curation.md`.
+
 ## Skill registry
 
 `gentle-pi` keeps a local registry at:

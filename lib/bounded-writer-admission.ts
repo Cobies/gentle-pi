@@ -7,7 +7,7 @@ import { resolveSessionWorktree, type WorktreeResolver } from "./session-worktre
 import type { MessageToolCall } from "./writer-batch-admission.ts";
 import { overlappingSurfaces } from "./writer-surfaces.ts";
 
-const WRITER_NAMES = ["gentle-ai-worker", "worker", "jd-fix-agent"];
+const WRITER_NAMES = ["gentle-ai-worker", "worker", "jd-fix-agent", "skill-curator"];
 // The rule sentence closes every rejection, after the specific problem (cost-speed P9b).
 export const WRITER_EDIT_SURFACE_REJECTION =
 	"Fix only that section, then relaunch with the rest of the task unchanged, never shortened or re-summarized; derive the surfaces from the task (narrow repository-relative paths or globs, one per line, until the next Markdown heading) and do not ask the human to author paths or globs.";

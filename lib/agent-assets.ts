@@ -38,6 +38,7 @@ const ASSET_OWNER_BY_KEY = Object.freeze({
 	"agents/review-risk.md": "review",
 	"agents/review-refuter.md": "review",
 	"agents/review-validator.md": "review",
+	"agents/skill-curator.md": "delegation",
 	"chains/4r-review.chain.md": "review",
 	"gentle-ai/support/strict-tdd.md": "delegation",
 	"gentle-ai/support/strict-tdd-verify.md": "delegation",
@@ -142,6 +143,7 @@ function readManagedAssetsLockOwner(lockPath: string): ManagedAssetsLockOwner | 
 		if (!lstatSync(lockPath).isFile()) return undefined;
 		const parsed: unknown = JSON.parse(readFileSync(lockPath, "utf8"));
 		if (!isRecord(parsed) || parsed.schemaVersion !== 1 || typeof parsed.token !== "string" || parsed.token.length === 0 || (typeof parsed.pid !== "number" || !Number.isInteger(parsed.pid) || parsed.pid <= 0) || typeof parsed.createdAtMs !== "number" || !Number.isFinite(parsed.createdAtMs)) return undefined;
+		// SAFETY: every ManagedAssetsLockOwner field is read and checked above; the cast only re-types the already-validated record.
 		return parsed as unknown as ManagedAssetsLockOwner;
 	} catch {
 		return undefined;

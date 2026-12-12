@@ -140,6 +140,8 @@ Bring in help without losing the thread. Focused package-owned Pi agents can map
 
 The parent delegates for a reason, not for size. Understanding that outgrows one inline batch (about 3 calls and 10k tokens) gets one read-only explorer; two or more independent units of behavior, each big enough to outweigh a subagent's start-up and with disjoint edit surfaces, get parallel writers; a change that touches a named high-risk item gets an independent verifier, whatever model wrote it; a long session hands its next unit to a fresh worker. Without a named reason the parent works inline — file count and task size never decide the route.
 
+A focused agent is a step of that process — examine, apply, verify — and the expertise for one case travels with the launch: `subagent_run` takes an optional `specialization` that fits the child's prompt to this particular examination, and no agent file is written for it. `subagent_consult` then returns a bounded digest of what a child actually read, ran and failed at, instead of only the report it wrote. Both are additive: without them, launches compose exactly as described above, and the reference covers the [archetypes and their specializations](docs/readme-reference.md#step-archetypes-and-dynamic-specialists).
+
 **[Docs →](docs/readme-reference.md#how-the-harness-decides-what-to-do)**
 
 ---

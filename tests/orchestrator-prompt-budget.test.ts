@@ -62,7 +62,11 @@ test("rendered orchestrator core and selected declarations fit the byte budget",
 	// #3188: orchestrator_session_id state also accepts a JSON string (same validation), +18 B structural anyOf
 	// variant with no added description text; 16,671 -> 16,689 B.
 	// fix/temp-dir-exemption (user decision 2026-11-16): the confinement clause exempts the OS temp directory; approved up to 16,864 B, measured 16,689 -> 16,859 B.
-	assert.ok(total <= 16859, `rendered core ${prompt} B + declarations ${declarationBytes} B = ${total} B`);
+	// dynamic-specialists (user decision): subagent_run declares the optional `specialization` schema
+	// compactly (types, enum and the same bounds the parser enforces; no per-field prose);
+	// 16,859 -> 17,528 B, measured. The remaining 18 B of headroom became 0: the next always-on
+	// addition needs a trim or a fresh approved raise.
+	assert.ok(total <= 17528, `rendered core ${prompt} B + declarations ${declarationBytes} B = ${total} B`);
 });
 
 // Pi 1.4 does not export its pure system assembler from the package root.
@@ -133,7 +137,10 @@ const schemaDigests: Record<string, string> = {
 	// (parsed and validated with the same rules as the object form).
 	orchestrator_session_id: "fdd8a6164daeab8625e2569345af0a8fe35a3407c9911823bca44333160e9c9d",
 	orchestrator_list: "fe50d306a023bfaf20fddeb8696a3e62b84534b02efb6d699f9991b129a709fa",
-	subagent_run: "02e15acc80fde692b0e7ceab434c248b733f33783b176606119969952cd16036",
+	// dynamic specialists: intentional structural change — adds the optional
+	// `specialization` object (closed domain enum plus its bounds). Omitting it
+	// keeps the launch and the child prompt byte-identical to before.
+	subagent_run: "223179986e142146b6eefe13edf06ab1fe6b774299c5170b786a9d1f8fae5dc1",
 };
 for (const tool of selected) {
 	test(`${tool.name} schema retains its non-description contract`, () => {

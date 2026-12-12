@@ -17,6 +17,7 @@ const CODEMODE_AGENTS = [
 	"gentle-ai-verify.md",
 	"gentle-ai-worker.md",
 	"jd-fix-agent.md",
+	"skill-curator.md",
 ] as const;
 
 /** Adversarial read-only reviewers: they report findings and never act. */
