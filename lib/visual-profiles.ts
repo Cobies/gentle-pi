@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants as fsConstants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gentlePiConfigHome } from "./agent-home.ts";
+import { BANNER_COLORS, type BannerColor } from "./banner-config.ts";
 import { ANIMATION_POLICY, type AnimationPolicy } from "./animation-policy.ts";
 import { isVisualSettings, normalizeVisualSettings, storedVisualSettings, type VisualSettings } from "./visual-customization-policy.ts";
 import type { BannerConfig } from "../extensions/startup-banner.ts";
@@ -62,7 +63,7 @@ function valid(v: unknown): v is VisualProfile {
 		exact(b, ["showRose", "showTextLogo", "color"]) &&
 		typeof b.showRose === "boolean" &&
 		typeof b.showTextLogo === "boolean" &&
-		["pink", "cyan", "yellow", "green"].includes(b.color as string) &&
+		BANNER_COLORS.includes(b.color as BannerColor) &&
 		isVisualSettings(v.visual)
 	);
 }

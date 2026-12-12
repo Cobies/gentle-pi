@@ -14,7 +14,11 @@ import { BANNER_COLORS, DEFAULT_BANNER_CONFIG, type BannerColor, type BannerConf
 // The banner settings' shape lives in lib/banner-config.ts (shared with the
 // Desktop config store); this module keeps exporting it for its callers.
 export { BANNER_COLORS, DEFAULT_BANNER_CONFIG, type BannerColor, type BannerConfig };
+// `rose` is the palette slot the mascot artwork paints with; the name follows the
+// persisted `showRose` setting.
 const BANNER_PALETTES: Record<BannerColor, { rose: [number, number, number]; label: [number, number, number]; value: [number, number, number]; logoFresh: [number, number, number]; logoDim: [number, number, number] }> = {
+  // Cobies: the mascot logo's own colours, mint frames over cyan fur on night navy.
+  cobies: { rose: [0, 251, 163], label: [126, 150, 174], value: [0, 205, 246], logoFresh: [0, 251, 163], logoDim: [0, 88, 68] },
   pink: { rose: [255, 118, 195], label: [200, 100, 160], value: [255, 140, 210], logoFresh: [255, 138, 206], logoDim: [95, 30, 60] },
   cyan: { rose: [95, 210, 255], label: [85, 170, 205], value: [130, 225, 255], logoFresh: [105, 220, 255], logoDim: [25, 80, 100] },
   yellow: { rose: [255, 210, 95], label: [210, 165, 65], value: [255, 225, 135], logoFresh: [255, 215, 105], logoDim: [105, 75, 25] },
@@ -22,37 +26,35 @@ const BANNER_PALETTES: Record<BannerColor, { rose: [number, number, number]; lab
 };
 
 const TEXT_LOGO = [
-  "                  ▄▄▄▀▀▀▀▀██                                ▄▄▀▄▄          ▄▄█▀▀▀██   ▄▄▀██               ▄▄▀▄▄   ▄▄▀▄▄",
-  "              ▄▄█▀▀▒▒▒▒▒▄▄█▀▒                   ▄██     ▄▄█▀█▄█▀▒▒       ▄█▀▀▒▒▒▄█▀▒ ▄██▄█▀▒           ▄▄█▀█▄█▀▄▄█▀█▄█▀▒",
-  "          ▄▄██▀▒▒▒▒▒▄▄▄▀▀▒▒▒▒        ▄▄▄  ▀▀▀▀██▀▀▀▀▀███▀█▄▀▀▒▒▒▒      ██▄▄▒▒▒▒▒▒▒ ▄██▀▀▒▒▒          ▄██▀█▄▀▀▄██▀█▄▀▀▒▒▒",
-  "        ▄██▀▒▒▒▒     ▒▒▄▄█ ▄▄▄▀██ ▄▄▄▀▀▀▄  ▄██▀▒▒▒▒▄██▀▀▀▒▄▄███         ▀▀▀██▄▄  ▄██▀▒▄▄▀██   ▄▄▀▀██ ██▀▀▀▒▒▒██▀▀▀▒▒▒",
-  "       ██▀▒▒▒     ▄▄▄███▀▄██▀▀▀▄▄██▀▀▄█▀▄▄██▀▒▒▒▄▄██▀▒▒▄██▀▀▀▄▄      ▄▄     ▀██▄▄██▀▄██▀██▒  ▄██▄▄▀▒ █▀▒▒▒   █▀▒▒▒",
-  "       ▀█▄▄▄▄▄▀▀▀█▄▄███▄▒▀▀▀▀▀▀▒▀▀▒▒▀▀▀▀▒██▄▄▀▀▀ ▀█▄▀▀▀ ▀▀▀▀▀▒▒      ▀█▄▄▄▄█▀▀▒▒▀▀▒▒▀▀▒ ██▄▄▀▀█▄▄▄▄▀▀█▄▄▀▀▀▄▄▀█▄▄▀▀▀",
-  "        ▒▄▄▄█▀▀▀█▄█▀▀▒▒▒▒ ▒▒▒▒▒▒ ▒▒  ▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒ ▒▒▒▒▒        ▒▀▀▀▀▒▒▒▒  ▒▒▒▒▒▒ ▒▒▒▒▒ ▒▒▒▒▒▒  ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒",
-  "     ▄▄▀▀ ▒▒▒▒▄██▀▒▒▒▒",
-  "   ▄█ ▒▒▒▄▄██▀▀▒▒▒▒",
-  "    ▀▀▀▀▀▀▒▒▒▒▒▒",
-  "     ▒▒▒▒▒▒",
+  "  ██████      ██████    ████████    ██████████  ██████████    ████████",
+  "██      ██  ██      ██  ██      ██      ██      ██          ██",
+  "██          ██      ██  ██      ██      ██      ██          ██",
+  "██          ██      ██  ████████        ██      ████████      ██████",
+  "██          ██      ██  ██      ██      ██      ██                  ██",
+  "██      ██  ██      ██  ██      ██      ██      ██                  ██",
+  "  ██████      ██████    ████████    ██████████  ██████████  ████████",
 ];
 
-const ROSE_LARGE_RAW = [
-  "             ⣠⣾⣷⣶⣦⣤⣤⣄⣠⣄⣀  ⢀⣀⣀",
-  "          ⢀⣴⣿⣿⠿⣋⣭⣭⣯⣭⣍⣭⣿⣟⠛⠛⠿⣿⣷⣄",
-  "      ⢀⣴⣾⡟⢻⣿⡟⠁⣼⣿⠏⣵⢻⣿⣻⣿⣿⢿⡻⣿⣿⣶⡌⢿⣿⣷⣦⣤⡄",
-  "   ⣤⣶⣾⣿⣿⠏ ⠈⢿⣄ ⢹⣏⠠⠟⣾⣿⣿⣿⣿⣿⠷⣏⣼⠟⢡⣿⡟⠋⢻⣿⣿⡄",
-  "   ⠈⣿⣿⣿⣿⡆   ⣽⢧⡘⠈⠳⣦⣍⠛⠛⢦⣉⣴⣛⣫⣭⣴⡟⠋  ⣾⣿⣿⡿",
-  "   ⢀⠹⣿⣿⣿⣷⣤⡄ ⠋ ⠙⢆ ⣠⠴⠟⠛⣛⣛⣛⠟⠋⠁⠺⡇ ⣀⣴⣿⣿⡟⠁",
-  "   ⠈⣀⠈⠛⠷⠿⣿⣿⣷⣤⣀ ⢠⠋   ⠈⠉⠉    ⣠⣴⣥⠾⠛⠉⣰⣿⣷",
-  "          ⠹⣯⣝⠛⠛⠷⢶⣤⣤⣀   ⢀⡠⠖⠋⠉⢉⣀⣀⣴⣾⣿⠿⠟⠃",
-  "             ⠘⠻⢿⣦⣄⡀  ⠉⠛⢦⠠⢊⠤⠴⢒⣛⣛⣩⣽⡿⠟⠁",
-  "        ⠶⢶⣤⣄⡀⠨⠭⠽⠟⣓⢦⣀⠈⢇⡥⠖⠛⠋⠉⠉",
-  "           ⠈⢷ ⠐⠂⢤⣽⣄ ⠰⡎⠙⠳⣄⡀ ⠈⢣⠘⢦⠋",
-  "            ⠈⢳⣀⡒⠉⠉⣉⠙⡲⣽⣄ ⣏⠳⡄ ⠘⡇ ⡾⠁",
-  "              ⠛⠻⢦⣄⣉⡁⣀⣀⣈⣙⣺⣌⡇⢠⢀⡇⡾",
-  "                   ⠈⠉    ⠈⠳⡄⣸⢱⠇",
-  "                           ⡷⠡⡯⢖⠉",
-  "                        ⢀⡴⢪⠔⣉⠔⠋",
-  "                           ⠐⠈",
+// The Cobies mascot from the project logo: a schnauzer in sunglasses, drawn as
+// braille contour art at 38x16 cells. It occupies the artwork slot the historic
+// `showRose` setting still names, so an existing banner.json keeps working.
+const MASCOT_LARGE_RAW = [
+  "              ⢀⣠⣤⣦         ⢀⣦⣤⣀",
+  "         ⢀⣀⣤⡶⠾⠛⢩⡿⢻⣧       ⢠⣿⠛⣾⠙⠻⠷⣦⣄⣀",
+  "        ⢸⡟⠉⠁  ⢀⣾⠃ ⢻⣧⣀⣀⣀⣀⣀⣠⣿⠃ ⢹⣇   ⠉⠙⣿⠄",
+  "        ⠈⢿⡄   ⣼⠏⢀⣴⢞⠉⠉⠉⠉⠉⠉⠉⢙⢶⣄⡀⢿⡄   ⣰⡟",
+  "         ⠈⢿⡄ ⡰⣟⣼⡿⠿⡿⣿⣤   ⢠⣴⡿⡿⠿⣿⣌⣿⡀ ⣰⠟",
+  "          ⠈⢛⣛⣽⣿⣿⣿⣿⣶⣦⣿⣿ ⢸⣿⣯⣶⣾⣿⣿⣿⣿⣟⣻⠋",
+  "          ⢿⣿⠟⠉⣉⡭⠉⣍⡉⠙⢻⣄ ⢀⣼⠛⠉⣩⢭⣩⣍⠉⠙⢿⣿⠇",
+  "           ⢿⡀ ⡿⢡⣦⠹⡇ ⢸⡿ ⠸⣷ ⢴⣻⣾⣿⣟⣦ ⣸⠇",
+  "           ⠘⣧  ⠶⡶⠆ ⣠⡾⠁  ⠹⣦ ⢿⡽⢿⡽⠁⢠⡟",
+  "            ⠈⠛⢶⣶⣶⣶⠾⢋⢀⣠⣤⣤⣀⢈⡻⢶⣶⣶⣶⠞⠋",
+  "              ⠈⣫⣿⣥⣾⣿⡎⠿⠿⠿⠏⣿⣿⣶⣝⣯⡛",
+  "              ⣰⡿⣿⣟⠁⠙⢷⣶⣂⣰⣶⠟⠁⠉⣿⣿⣷⡀",
+  "              ⢹⣿⡟⠁   ⣸⡿⣿⡀   ⠈⣿⣿⠁",
+  "              ⠘⣿⡇ ⢠⣼⣾⣿⣿⣿⣿⣾⣦⡀ ⣸⡿",
+  "               ⠘⢷⣴⡟⣿⣿⠁  ⢙⣿⡟⣷⣴⠟⠁",
+  "                 ⠈⠁⠈⠛⠻⣦⡶⠟⠋ ⠉⠁",
 ];
 
 function rgb(r: number, g: number, b: number, text: string): string {
@@ -197,8 +199,8 @@ function buildLetterSpans(bounds: Span, weights: number[]): Span[] {
 }
 
 const LOGO_BOUNDS = computeLogoBounds(TEXT_LOGO);
-// Variable-width script regions, including the gap before Shell and shadows.
-const LETTER_WEIGHTS = [22, 9, 8, 9, 8, 9, 10, 13, 8, 8, 13]; // G E N T L E S H E L L
+// One weight per letter of the text logo, proportional to the glyph plus its trailing gap.
+const LETTER_WEIGHTS = [12, 12, 12, 12, 12, 10]; // C O B I E S
 const LETTER_SPANS = buildLetterSpans(LOGO_BOUNDS, LETTER_WEIGHTS);
 
 function letterIndexAtX(x: number): number {
@@ -599,7 +601,7 @@ export default function (pi: ExtensionAPI) {
   const notifyBannerConfig = (ctx: any, config: BannerConfig) => {
     ctx.ui.notify(
       [
-        `Startup banner: rose=${config.showRose ? "on" : "off"}, text logo=${config.showTextLogo ? "on" : "off"}, color=${config.color}`,
+        `Startup banner: mascot=${config.showRose ? "on" : "off"}, text logo=${config.showTextLogo ? "on" : "off"}, color=${config.color}`,
         `Config: ${bannerConfigPath()}`,
         "Changes apply on the next startup banner render.",
       ].join("\n"),
@@ -613,12 +615,12 @@ export default function (pi: ExtensionAPI) {
       handler: async (_args, ctx) => {
         const config = await readBannerConfig();
         const selected = await ctx.ui.select("Startup banner", [
-          `Rose: ${config.showRose ? "on" : "off"}`,
+          `Mascot: ${config.showRose ? "on" : "off"}`,
           `Text logo: ${config.showTextLogo ? "on" : "off"}`,
           `Color: ${config.color}`,
         ]);
         if (!selected) return;
-        if (selected.startsWith("Rose:")) config.showRose = !config.showRose;
+        if (selected.startsWith("Mascot:")) config.showRose = !config.showRose;
         else if (selected.startsWith("Text logo:")) config.showTextLogo = !config.showTextLogo;
         else if (selected.startsWith("Color:")) {
           const color = await ctx.ui.select("Startup banner color", [...BANNER_COLORS]);
@@ -632,7 +634,7 @@ export default function (pi: ExtensionAPI) {
   };
   const registerToggleCommand = (name: string, key: "showRose" | "showTextLogo") => {
     pi.registerCommand(name, {
-      description: `Toggle startup banner ${key === "showRose" ? "rose" : "text logo"}.`,
+      description: `Toggle startup banner ${key === "showRose" ? "mascot" : "text logo"}.`,
       handler: async (_args, ctx) => {
         const config = await readBannerConfig();
         config[key] = !config[key];
@@ -687,7 +689,7 @@ export default function (pi: ExtensionAPI) {
     // clearing stdout here would leave its previous-frame cache out of sync.
     const bannerConfig = await readBannerConfig();
     const palette = BANNER_PALETTES[bannerConfig.color];
-    const roseBase = padLines(normalizeAscii(ROSE_LARGE_RAW));
+    const mascotBase = padLines(normalizeAscii(MASCOT_LARGE_RAW));
     const logoBase = padLines(TEXT_LOGO);
     void warmupLetterStrokes();
 
@@ -845,7 +847,7 @@ export default function (pi: ExtensionAPI) {
                 : 0;
             const frame = Math.floor(tick / rosePulse);
 
-            const sideBySideMinWidth = roseBase.width + 3 + logoBase.width + 4;
+            const sideBySideMinWidth = mascotBase.width + 3 + logoBase.width + 4;
             const horizontal =
               state.mode === "full" && bannerConfig.showRose && bannerConfig.showTextLogo && width >= sideBySideMinWidth;
             const wideStatsMinWidth = 122;
@@ -868,21 +870,21 @@ export default function (pi: ExtensionAPI) {
                   }
                 } else {
                   b.addRow();
-                  b.add("accent", "✿ ");
-                  b.add("value", "Gentle Shell");
-                  b.add("accent", " ✿");
+                  b.add("accent", "✦ ");
+                  b.add("value", "Cobies");
+                  b.add("accent", " ✦");
                   b.center(width);
                 }
               }
             } else if (horizontal) {
-              const rowCount = Math.max(roseBase.lines.length, logoBase.lines.length);
-              const roseOffset = Math.max(0, Math.floor((rowCount - roseBase.lines.length) / 2));
+              const rowCount = Math.max(mascotBase.lines.length, logoBase.lines.length);
+              const roseOffset = Math.max(0, Math.floor((rowCount - mascotBase.lines.length) / 2));
               const logoOffset = Math.max(0, Math.floor((rowCount - logoBase.lines.length) / 2));
               for (let i = 0; i < rowCount; i++) {
                 const roseI = i - roseOffset;
                 const logoI = i - logoOffset;
-                const roseLine = roseI >= 0 && roseI < roseBase.lines.length
-                  ? roseBase.lines[roseI] : " ".repeat(roseBase.width);
+                const roseLine = roseI >= 0 && roseI < mascotBase.lines.length
+                  ? mascotBase.lines[roseI] : " ".repeat(mascotBase.width);
                 const logoLine = logoI >= 0 && logoI < logoBase.lines.length
                   ? logoBase.lines[logoI] : " ".repeat(logoBase.width);
                 b.addRow();
@@ -899,7 +901,7 @@ export default function (pi: ExtensionAPI) {
               }
             } else {
               const showBanner = bannerConfig.showTextLogo && width >= logoBase.width + 2;
-              const showRose = bannerConfig.showRose && width >= roseBase.width + 2;
+              const showRose = bannerConfig.showRose && width >= mascotBase.width + 2;
               if (showBanner) {
                 for (let logoI = 0; logoI < logoBase.lines.length; logoI++) {
                   const logoLine = logoBase.lines[logoI];
@@ -915,9 +917,9 @@ export default function (pi: ExtensionAPI) {
                 }
               } else if (bannerConfig.showTextLogo) {
                 b.addRow();
-                b.add("accent", "✿ ");
-                b.add("value", "Gentle Shell");
-                b.add("accent", " ✿");
+                b.add("accent", "✦ ");
+                b.add("value", "Cobies");
+                b.add("accent", " ✦");
                 b.center(width);
                 if (showRose) {
                   b.addRow();
@@ -925,7 +927,7 @@ export default function (pi: ExtensionAPI) {
                 }
               }
               if (showRose) {
-                for (const roseLine of roseBase.lines) {
+                for (const roseLine of mascotBase.lines) {
                   b.addRow();
                   b.add("rose", roseLine);
                   b.center(width);
@@ -1117,7 +1119,7 @@ export default function (pi: ExtensionAPI) {
                   }
 
                   if (cell.type === "logo-tip") {
-                    line += `\x1b[1m` + rgb(255, 205, 238, cell.char) + `\x1b[22m`;
+                    line += `\x1b[1m` + paletteColor(bannerConfig.color, "value", cell.char) + `\x1b[22m`;
                   } else if (cell.type === "logo-fresh") {
                     line += cell.char === "▒"
                       ? paletteColor(bannerConfig.color, "logoDim", cell.char)

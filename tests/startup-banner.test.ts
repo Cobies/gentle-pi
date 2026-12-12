@@ -15,55 +15,51 @@ import { stripAnsi } from "../lib/terminal-theme.ts";
 // child must still exercise the parent paths (gentle-shell#1690).
 delete process.env.GENTLE_PI_AGENTS_CHILD;
 
-test("startup artwork spells Gentle Shell with aligned animation spans", () => {
+test("startup artwork spells Cobies with aligned animation spans", () => {
 	const source = readFileSync(new URL("../extensions/startup-banner.ts", import.meta.url), "utf8");
 	const logo = JSON.parse(source.match(/const TEXT_LOGO = (\[[\s\S]*?\]);/)![1].replace(/,\s*]/, "]")) as string[];
 	const weights = JSON.parse(source.match(/const LETTER_WEIGHTS = (\[[^;]+\]);/)![1]) as number[];
-	// Preserve the original script, including its descending G and dark shadow.
-	const gentle = [
-		"                  ▄▄▄▀▀▀▀▀██                                ▄▄▀▄▄",
-		"              ▄▄█▀▀▒▒▒▒▒▄▄█▀▒                   ▄██     ▄▄█▀█▄█▀▒▒",
-		"          ▄▄██▀▒▒▒▒▒▄▄▄▀▀▒▒▒▒        ▄▄▄  ▀▀▀▀██▀▀▀▀▀███▀█▄▀▀▒▒▒▒",
-		"        ▄██▀▒▒▒▒     ▒▒▄▄█ ▄▄▄▀██ ▄▄▄▀▀▀▄  ▄██▀▒▒▒▒▄██▀▀▀▒▄▄███",
-		"       ██▀▒▒▒     ▄▄▄███▀▄██▀▀▀▄▄██▀▀▄█▀▄▄██▀▒▒▒▄▄██▀▒▒▄██▀▀▀▄▄",
-		"       ▀█▄▄▄▄▄▀▀▀█▄▄███▄▒▀▀▀▀▀▀▒▀▀▒▒▀▀▀▀▒██▄▄▀▀▀ ▀█▄▀▀▀ ▀▀▀▀▀▒▒",
-		"        ▒▄▄▄█▀▀▀█▄█▀▀▒▒▒▒ ▒▒▒▒▒▒ ▒▒  ▒▒▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒ ▒▒▒▒▒",
-		"     ▄▄▀▀ ▒▒▒▒▄██▀▒▒▒▒",
-		"   ▄█ ▒▒▒▄▄██▀▀▒▒▒▒",
-		"    ▀▀▀▀▀▀▒▒▒▒▒▒",
-		"     ▒▒▒▒▒▒",
-	];
-	assert.equal(logo.length, 11, "retain the full-height script silhouette");
-	for (const [row, prefix] of gentle.entries()) {
-		assert.ok(logo[row].startsWith(prefix), `original Gentle script row ${row}`);
-		assert.ok(logo[row].includes("▒") || row === 0, "retain dark shadow");
+
+	// The wordmark is a solid seven-row block word: one glyph row per letter row.
+	assert.equal(logo.length, 7, "the wordmark is seven rows tall");
+	assert.equal(weights.length, 6, "one span per COBIES letter");
+	assert.ok(logo.every((line) => /^[ █]*$/.test(line)), "the wordmark uses solid block cells only");
+
+	// Six ink clusters: consecutive columns carrying a glyph cell.
+	const width = Math.max(...logo.map((line) => line.length));
+	const clusters: Array<{ start: number; end: number }> = [];
+	for (let x = 0; x < width; x++) {
+		const inked = logo.some((line) => (line[x] ?? " ") !== " ");
+		if (!inked) continue;
+		const last = clusters[clusters.length - 1];
+		if (last && last.end === x - 1) last.end = x;
+		else clusters.push({ start: x, end: x });
 	}
-	assert.equal(weights.length, 11, "one variable-width span per GENTLESHELL letter");
-	assert.ok(new Set(weights).size > 2, "script spans must not use fixed block-font widths");
-	assert.ok(logo.slice(0, 7).every((line) => /[▄▀█]/.test(line.slice(68))), "Shell has tall slanted strokes");
-	assert.ok(logo.slice(1, 7).every((line) => /▒/.test(line.slice(68))), "Shell retains the dark shadow");
-	const shell = logo.map((line) => line.slice(68));
-	assert.match(shell[0], /▄▄█▀▀▀██/, "S has its upper bowl");
-	assert.match(shell[3], /▀▀▀██▄▄/, "S curves into its lower bowl");
-	assert.match(shell[5], /▀█▄▄▄▄█▀▀▒▒/, "S closes with a shadowed exit stroke");
-	assert.match(shell[4], /▄██▀▄██▀██▒/, "h has a rising stem and connected arch");
-	assert.deepEqual(logo.slice(3, 6).map((line) => line.slice(93, 101)), [
-		" ▄▄▀▀██ ",
-		"▄██▄▄▀▒ ",
-		"▀█▄▄▄▄▀▀",
-	], "e has an upper loop/counter, a crossbar, and a curved lower exit rather than a wedge");
-	assert.equal(logo[3][100], " ", "e loop stays distinct from the following l");
-	assert.equal(logo[4][100], " ", "e counter opens before the l stem without moving it");
-	assert.equal(shell[0].split("▄▄▀▄▄").length - 1, 2, "both l ascenders retain looped tops");
-	assert.match(shell[5], /█▄▄▀▀▀▄▄▀█▄▄▀▀▀$/, "both l exits connect with an ascending script stroke");
-	assert.equal(Math.max(...logo.map((line) => line.length)), 120, "connected script retains glyph scale while tightening letter placement");
-	// Like Gentle, adjacent baseline strokes must meet, not merely have smaller gaps.
-	assert.match(shell[4], /▀██▄▄██▀▄██▀██▒/, "S exit meets the h entry");
-	assert.match(shell[5], /▀█▄▄▄▄▀▀█▄▄▀▀▀/, "e lower exit still meets the unchanged l stem");
-	assert.match(shell[5], /██▄▄▀▀█▄▄▄▄▀▀/, "h exit remains connected to e");
-	assert.deepEqual(weights, [22, 9, 8, 9, 8, 9, 10, 13, 8, 8, 13]);
-	assert.equal(weights.reduce((sum, width) => sum + width, 0), Math.max(...logo.map((line) => line.length)) - 3,
-		"span widths exactly cover the ink bounds from the G descender to the final l shadow");
+	assert.equal(clusters.length, 6, "the wordmark spells six separate letters");
+
+	// The declared weights tile the ink bounds exactly, and every letter stays
+	// inside its own span so the writing animation moves letter by letter.
+	assert.equal(weights.reduce((sum, weight) => sum + weight, 0), width,
+		"span widths exactly cover the wordmark ink bounds");
+	const total = weights.reduce((sum, weight) => sum + weight, 0);
+	const start = clusters[0].start;
+	const end = clusters[clusters.length - 1].end;
+	let cursor = start;
+	const spans = weights.map((weight, index) => {
+		const remaining = end - cursor + 1;
+		const raw = Math.max(1, Math.round((weight / total) * (end - start + 1)));
+		const spanWidth = index === weights.length - 1
+			? remaining
+			: Math.min(raw, remaining - (weights.length - index - 1));
+		const span = { start: cursor, end: cursor + spanWidth - 1 };
+		cursor = span.end + 1;
+		return span;
+	});
+	for (const [index, cluster] of clusters.entries()) {
+		assert.ok(spans[index].start <= cluster.start && spans[index].end >= cluster.end,
+			`letter ${index} stays inside its animation span`);
+	}
+	assert.equal(cursor - 1, end, "the spans tile the wordmark with no trailing gap");
 });
 
 test("startup branch lookup uses direct git argv and hides its Windows child", async () => {
@@ -130,7 +126,7 @@ test("startup banner keeps animating after invalidate and cleans up on dispose",
 		header = factory({ requestRender() { renders++; } }, { fg: (_role: string, text: string) => text });
 	} } });
 	t.mock.timers.tick(50);
-	assert.match(header!.render(200).join("\n"), /\x1b\[38;2;95;30;60m▒/, "script shadow keeps the dark pink palette");
+	assert.match(header!.render(200).join("\n"), /\x1b\[38;2;(255;140;210|255;138;206)m█/, "the wordmark keeps the saved pink palette");
 	const afterBoot = renders;
 	t.mock.timers.tick(25);
 	assert.ok(renders > afterBoot, "animation timer requests renders");
@@ -285,7 +281,10 @@ for (const showRose of [false, true]) for (const showTextLogo of [false, true]) 
 					assert.equal(/[\u2800-\u28ff]/.test(text), showRose);
 					assert.equal(/[▒▄▀█]/.test(text), showTextLogo);
 				} else if (width === 80 && showTextLogo) {
-					assert.match(text, /✿ Gentle Shell ✿/, "narrow terminal shows graceful fallback branding");
+					assert.match(text, /█/, "the seven-row wordmark fits an 80-column terminal");
+					assert.doesNotMatch(text, /✦ Cobies ✦/, "a fitting wordmark never falls back to the label");
+				} else if (width === 40 && showTextLogo) {
+					assert.match(text, /✦ Cobies ✦/, "a terminal too narrow for the wordmark falls back to its name");
 				}
 				assert.match(lines.join("\n"), /\x1b\[38;2;85;170;205m/, "startup labels use the saved cyan palette");
 			}
@@ -302,7 +301,8 @@ for (const showRose of [false, true]) for (const showTextLogo of [false, true]) 
 			t.mock.timers.tick(150);
 			const minimal = stripAnsi(header!.render(80).join("\n"));
 			assert.doesNotMatch(minimal, /[\u2800-\u28ff]/);
-			assert.equal(/✿ Gentle Shell ✿/.test(minimal), showTextLogo);
+			assert.equal(/█/.test(minimal), showTextLogo, "minimal mode keeps the wordmark at 80 columns");
+			assert.equal(/✦ Cobies ✦/.test(minimal), false, "the label only appears when the wordmark cannot fit");
 			if (showTextLogo) {
 				const wideMinimal = stripAnsi(header!.render(160).join("\n"));
 				assert.equal(/[▒▄▀█]/.test(wideMinimal), true);
@@ -716,6 +716,6 @@ test("/reload repaints the complete static banner instead of replaying the intro
 		assert.equal(stripAnsi(reloaded), staticGlyphs,
 			"/reload repaints the complete artwork instead of replaying the letter-writing intro");
 		assert.match(reloaded, /\x1b\[38;2;255;140;210m/, "/reload paints the settled logo palette");
-		assert.match(reloaded, /\x1b\[38;2;95;30;60m▒/, "/reload paints the settled rose shadow");
+		assert.match(reloaded, /\x1b\[38;2;255;140;210m█/, "/reload paints the settled wordmark palette");
 	} finally { header!.dispose(); }
 });

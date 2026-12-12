@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export type BannerColor = "pink" | "cyan" | "yellow" | "green";
+export type BannerColor = "cobies" | "pink" | "cyan" | "yellow" | "green";
 export interface BannerConfig {
 	showRose: boolean;
 	showTextLogo: boolean;
@@ -18,10 +18,10 @@ export interface BannerConfig {
 export const DEFAULT_BANNER_CONFIG: BannerConfig = {
 	showRose: true,
 	showTextLogo: true,
-	color: "pink",
+	color: "cobies",
 };
 
-export const BANNER_COLORS: BannerColor[] = ["pink", "cyan", "yellow", "green"];
+export const BANNER_COLORS: BannerColor[] = ["cobies", "pink", "cyan", "yellow", "green"];
 
 export function bannerConfigPath(configHome: string): string {
 	return join(configHome, "banner.json");
