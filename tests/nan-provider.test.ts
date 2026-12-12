@@ -25,7 +25,14 @@ const DOCUMENTED_CHAT_IDS = [
 	"mimo-v2.6-flash", "hy4-flash", "kimi-k3.1-pro",
 	"qwen3.8-max", "qwen4-max", "deepseek-v4-pro", "hy4", "qwen4-35b-a3b",
 	"gemma4", "qwen3.6",
+	"glm5.4", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5",
+	"gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra",
 ];
+
+// GPT 6.x answers function tools only on /responses, so those entries stream through a
+// different factory and a different request shape.
+const RESPONSES_CHAT_IDS = ["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra"];
+const COMPLETIONS_CHAT_IDS = DOCUMENTED_CHAT_IDS.filter((id) => !RESPONSES_CHAT_IDS.includes(id));
 
 // Pi 1.5 derives the compat and thinking-map types through pi-schema's Static, which
 // collapses all-optional objects to `unknown` under this repository's `strict: false`.
@@ -192,7 +199,7 @@ test("offline and already-aborted refreshes invalidate keys without publication"
 	}
 });
 
-test("initial catalog contains all fourteen documented chat models with configured output caps", () => {
+test("initial catalog contains all twenty-one documented chat models with configured output caps", () => {
 	const models = createNanProviderConfig().models;
 	assert.deepEqual(models.map((model) => model.id), DOCUMENTED_CHAT_IDS);
 	const model = models.find((model) => model.id === "deepseek-v4-flash");
@@ -201,7 +208,7 @@ test("initial catalog contains all fourteen documented chat models with configur
 	assert.equal(model?.reasoning, true);
 	assert.deepEqual(model?.input, ["text", "image"]);
 	assert.equal(model?.contextWindow, 1_000_000);
-	assert.equal(models.length, 14);
+	assert.equal(models.length, 21);
 	assert.equal(model?.maxTokens, 393_216);
 	assert.deepEqual(model?.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 });
@@ -264,18 +271,31 @@ async function chatPayload(model: ReturnType<ReturnType<typeof createNativeProvi
 
 // Assert the public Pi level list and actual OpenAI-compatible wire payload, not
 // just the map: ordinary levels pass through, while off and MiMo use aliases.
-for (const id of DOCUMENTED_CHAT_IDS) {
+// Learning how Pi's thinking map rewrites a level on the completions wire. Anything an
+// entry does not name passes through unchanged, and `off` without an entry is sent as `none`.
+const WIRE_LEVEL_ALIASES: Record<string, Partial<Record<Effort, string>>> = {
+	// GLM 5.4 always reasons: none and minimal apply as low, medium as high, xhigh as max.
+	"glm5.4": { off: "low", minimal: "low", medium: "high", xhigh: "max", max: "max" },
+	"mimo-v2.6-flash": { off: "none", minimal: "low", xhigh: "max", max: "max" },
+	// Claude 5.5 accepts none through max; minimal applies as low and xhigh as max.
+	"claude-haiku-5-5": { off: "none", minimal: "low", xhigh: "max", max: "max" },
+	"claude-sonnet-5-5": { off: "none", minimal: "low", xhigh: "max", max: "max" },
+	"claude-opus-5-5": { off: "none", minimal: "low", xhigh: "max", max: "max" },
+};
+const wireLevel = (id: string, effort: Effort) => WIRE_LEVEL_ALIASES[id]?.[effort] ?? (effort === "off" ? "none" : effort);
+
+for (const id of COMPLETIONS_CHAT_IDS) {
 	test(`${id} exposes and serializes NaN's accepted reasoning efforts`, async () => {
 		const model = createNativeProvider().getModels().find((candidate) => candidate.id === id);
 		assert.ok(model);
-		const glm = id === "glm5.3" || id === "glm5.3-flash";
-		const mimo = id === "mimo-v2.6-flash";
-		const supported = glm ? ALL_EFFORTS.slice(1) : [...ALL_EFFORTS];
+		// GLM 5.3 always reasons, so `off` is hidden and clamps to the lowest offered level.
+		const alwaysReasons = id === "glm5.3" || id === "glm5.3-flash";
+		const supported = alwaysReasons ? ALL_EFFORTS.slice(1) : [...ALL_EFFORTS];
 		assert.deepEqual(getSupportedThinkingLevels(model), supported);
-		if (glm) assert.equal(clampThinkingLevel(model, "off"), "minimal");
+		if (alwaysReasons) assert.equal(clampThinkingLevel(model, "off"), "minimal");
 		for (const effort of supported) {
 			const body = await chatPayload(model, effort);
-			const expected = effort === "off" ? "none" : mimo && effort === "minimal" ? "low" : mimo && effort === "xhigh" ? "max" : effort;
+			const expected = wireLevel(id, effort);
 			assert.equal(body.model, id);
 			assert.equal(body.reasoning_effort, expected, `${id} ${effort}`);
 			assert.equal(Object.hasOwn(body, "thinking"), false, `${id} ${effort} must use reasoning_effort`);
@@ -287,6 +307,51 @@ for (const id of DOCUMENTED_CHAT_IDS) {
 			const expectedCap = model.maxTokens >= model.contextWindow ? 995_900 : model.maxTokens;
 			assert.equal(body[capField], expectedCap, `${id} ${effort} output cap`);
 			assert.equal(Object.hasOwn(body, otherField), false, `${id} ${effort} alternate cap`);
+		}
+	});
+}
+
+// GPT 6.x moves the effort into `reasoning.effort` and sends the conversation as `input`.
+// Off is applied through the map instead of being omitted, and minimal is applied as low.
+for (const [id, off, minimal] of [
+	["gpt-6.1-terra", "none", "low"],
+	["gpt-6.1-sol", "low", "low"],
+	["gpt-6-astra", "low", "low"],
+] as const) {
+	test(`${id} serializes its effort on the /responses contract`, async () => {
+		const model = createNativeProvider().getModels().find((candidate) => candidate.id === id);
+		assert.ok(model);
+		assert.equal(model.api, "openai-responses");
+		assert.deepEqual(getSupportedThinkingLevels(model), [...ALL_EFFORTS]);
+		const effortOf = async (reasoning?: Effort) => {
+			let body: Record<string, unknown> | undefined;
+			const result = await completeSimple(model, { messages: [{ role: "user", content: "offline probe", timestamp: 0 }] }, {
+				apiKey: "synthetic-key", reasoning: reasoning === "off" ? undefined : reasoning, maxRetries: 0,
+				fetch: async (input, init) => {
+					assert.equal(String(input), `${NAN_PROVIDER_BASE_URL}/responses`);
+					body = JSON.parse(String(init?.body));
+					return new Response('data: {"type":"response.completed","response":{"id":"offline","status":"completed","output":[]}}\n\n', {
+						headers: { "content-type": "text/event-stream" },
+					});
+				},
+			});
+			assert.equal(result.stopReason, "stop", result.errorMessage);
+			assert.ok(body);
+			assert.equal(body.model, id);
+			assert.equal(body.max_output_tokens, model.maxTokens);
+			return body;
+		};
+		const effortIn = (body: Record<string, unknown>) => (body.reasoning as { effort?: string } | undefined)?.effort;
+		// Pi's simple stream represents the off level by omitting reasoning and applying the map.
+		assert.equal(effortIn(await effortOf()), off);
+		assert.equal(effortIn(await effortOf("minimal")), minimal);
+		assert.equal(effortIn(await effortOf("high")), "high");
+		assert.equal(effortIn(await effortOf("max")), "xhigh");
+		const body = await effortOf("medium");
+		// NaN refuses output-only fields as input parameters; the provider strips them in flight.
+		for (const item of body.input as Record<string, unknown>[]) {
+			assert.equal(Object.hasOwn(item, "status"), false, `${id} input item must not replay status`);
+			assert.equal(Object.hasOwn(item, "phase"), false, `${id} input item must not replay phase`);
 		}
 	});
 }
@@ -381,31 +446,38 @@ test("live discovery uses the key-scoped endpoint and replaces the fallback with
 
 test("known chat models retain documented capabilities without advertising audio", async () => {
 	const expected = [
-		["glm5.3", 1_000_000, ["text"], 32_768],
-		["deepseek-v4-flash", 1_000_000, ["text", "image"], 393_216],
-		["glm5.3-flash", 1_000_000, ["text", "image"], 131_072],
-		["qwen3.8-flash", 1_048_576, ["text", "image"], 131_000],
-		["mimo-v2.6-flash", 1_000_000, ["text", "image"], 32_768],
-		["hy4-flash", 1_000_000, ["text", "image"], 64_000],
-		["kimi-k3.1-pro", 1_000_000, ["text", "image"], 1_000_000],
-		["qwen3.8-max", 1_000_000, ["text", "image"], 131_000],
-		["qwen4-max", 1_000_000, ["text", "image"], 131_000],
-		["deepseek-v4-pro", 1_000_000, ["text"], 393_000],
-		["hy4", 1_000_000, ["text", "image"], 64_000],
-		["qwen4-35b-a3b", 262_000, ["text", "image"], 65_536],
-		["gemma4", 262_000, ["text", "image"], 65_536],
-		["qwen3.6", 262_000, ["text", "image"], 65_536],
+		["glm5.3", 1_000_000, ["text"], 32_768, "openai-completions"],
+		["deepseek-v4-flash", 1_000_000, ["text", "image"], 393_216, "openai-completions"],
+		["glm5.3-flash", 1_000_000, ["text", "image"], 131_072, "openai-completions"],
+		["qwen3.8-flash", 1_048_576, ["text", "image"], 131_000, "openai-completions"],
+		["mimo-v2.6-flash", 1_000_000, ["text", "image"], 32_768, "openai-completions"],
+		["hy4-flash", 1_000_000, ["text", "image"], 64_000, "openai-completions"],
+		["kimi-k3.1-pro", 1_000_000, ["text", "image"], 1_000_000, "openai-completions"],
+		["qwen3.8-max", 1_000_000, ["text", "image"], 131_000, "openai-completions"],
+		["qwen4-max", 1_000_000, ["text", "image"], 131_000, "openai-completions"],
+		["deepseek-v4-pro", 1_000_000, ["text"], 393_000, "openai-completions"],
+		["hy4", 1_000_000, ["text", "image"], 64_000, "openai-completions"],
+		["qwen4-35b-a3b", 262_000, ["text", "image"], 65_536, "openai-completions"],
+		["gemma4", 262_000, ["text", "image"], 65_536, "openai-completions"],
+		["qwen3.6", 262_000, ["text", "image"], 65_536, "openai-completions"],
+		["glm5.4", 1_048_576, ["text", "image"], 131_072, "openai-completions"],
+		["claude-haiku-5-5", 1_000_000, ["text", "image"], 128_000, "openai-completions"],
+		["claude-sonnet-5-5", 1_000_000, ["text", "image"], 128_000, "openai-completions"],
+		["claude-opus-5-5", 1_000_000, ["text", "image"], 128_000, "openai-completions"],
+		["gpt-6.1-terra", 1_050_000, ["text", "image"], 128_000, "openai-responses"],
+		["gpt-6.1-sol", 1_050_000, ["text", "image"], 128_000, "openai-responses"],
+		["gpt-6-astra", 1_050_000, ["text", "image"], 128_000, "openai-responses"],
 	] as const;
 	const config = createNanProviderConfig({
 		fetchImpl: async () => jsonResponse({ data: expected.map(([id]) => ({ id })) }),
 	});
 	const models = await config.refreshModels?.(refreshContext({ type: "api_key", key: "test-key" }));
 	assert.equal(models?.length, expected.length);
-	for (const [index, [id, contextWindow, input, maxTokens]] of expected.entries()) {
+	for (const [index, [id, contextWindow, input, maxTokens, api]] of expected.entries()) {
 		const model = models?.[index];
 		assert.equal(model?.id, id);
 		assert.equal(model?.reasoning, true);
-		assert.equal(model?.api, "openai-completions");
+		assert.equal(model?.api, api);
 		assert.equal(model?.contextWindow, contextWindow);
 		assert.deepEqual(model?.input, input);
 		assert.equal(model?.maxTokens, maxTokens);
@@ -571,9 +643,20 @@ test("NaN effort levels per model follow the reasoning contract", () => {
 		"deepseek-v4-flash": full, "qwen3.8-flash": full, "mimo-v2.6-flash": full, "hy4-flash": full,
 		"kimi-k3.1-pro": full, "qwen3.8-max": full, "qwen4-max": full, "deepseek-v4-pro": full, hy4: full,
 		"qwen4-35b-a3b": full, gemma4: full, "qwen3.6": full,
+		// External-provider models published with the catalog refresh.
+		"glm5.4": full, "claude-haiku-5-5": full, "claude-sonnet-5-5": full, "claude-opus-5-5": full,
+		"gpt-6.1-terra": full, "gpt-6.1-sol": full, "gpt-6-astra": full,
 	});
 	const mimo = models.find((model) => model.id === "mimo-v2.6-flash");
 	assert.deepEqual(mimo?.thinkingLevelMap, { off: "none", minimal: "low", xhigh: "max", max: "max" });
+	const glm54 = models.find((model) => model.id === "glm5.4");
+	assert.deepEqual(glm54?.thinkingLevelMap, { off: "low", minimal: "low", medium: "high", xhigh: "max", max: "max" });
+	const claude = models.find((model) => model.id === "claude-opus-5-5");
+	assert.deepEqual(claude?.thinkingLevelMap, { off: "none", minimal: "low", xhigh: "max", max: "max" });
+	const terra = models.find((model) => model.id === "gpt-6.1-terra");
+	assert.deepEqual(terra?.thinkingLevelMap, { off: "none", minimal: "low", xhigh: "xhigh", max: "xhigh" });
+	const sol = models.find((model) => model.id === "gpt-6.1-sol");
+	assert.deepEqual(sol?.thinkingLevelMap, { off: "low", minimal: "low", xhigh: "xhigh", max: "xhigh" });
 });
 
 test("completions API loader falls back to compat on ESM and CommonJS missing-subpath errors only", () => {
