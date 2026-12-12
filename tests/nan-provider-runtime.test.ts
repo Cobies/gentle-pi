@@ -239,3 +239,20 @@ for (const cache of ["default filesystem-cache env", "JITI_FS_CACHE=false"] as c
 		});
 	}
 }
+
+// The catalog is maintained in source: NaN's live /models ids are filtered through it, so a
+// model missing here is invisible in the picker no matter what the API reports.
+test("NaN chat catalog carries the external models on the API that serves their tools", { timeout: 30_000 }, async () => {
+	const { createNanProviderConfig, NAN_CHAT_MODEL_IDS } = await import("../lib/nan-provider.ts");
+	const models = createNanProviderConfig().getModels();
+	const ids = (api: string) => models.filter(model => model.api === api).map(model => model.id);
+
+	// GPT 6.x refuses function tools on /chat/completions, so those entries must declare /responses.
+	assert.deepEqual(ids("openai-responses").sort(), ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra"]);
+	const externalCompletions = ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "glm5.4"];
+	assert.deepEqual(ids("openai-completions").filter(id => externalCompletions.includes(id)).sort(), externalCompletions);
+
+	for (const id of [...externalCompletions, "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra"]) {
+		assert.ok(NAN_CHAT_MODEL_IDS.has(id), `${id} must be a maintained catalog id`);
+	}
+});

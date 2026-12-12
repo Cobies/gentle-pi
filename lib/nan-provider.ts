@@ -40,6 +40,27 @@ const EXTENDED_THINKING_LEVEL_MAP: NanChatModelConfig["thinkingLevelMap"] = {
 const MIMO_THINKING_LEVEL_MAP: NanChatModelConfig["thinkingLevelMap"] = {
 	off: "none", minimal: "low", xhigh: "max", max: "max",
 };
+// GLM 5.4 always reasons: none and minimal are applied as low, medium as high, xhigh as max.
+const GLM_FORCED_REASONING_LEVEL_MAP: NanChatModelConfig["thinkingLevelMap"] = {
+	off: "low", minimal: "low", medium: "high", xhigh: "max", max: "max",
+};
+// GPT 6.1 Terra reasons by default but accepts none (the only way to use tools on
+// /chat/completions); minimal is applied as low and max as xhigh.
+const GPT_TERRA_THINKING_LEVEL_MAP: NanChatModelConfig["thinkingLevelMap"] = {
+	off: "none", minimal: "low", xhigh: "xhigh", max: "xhigh",
+};
+// GPT 6.1 Sol and GPT 6 Astra always reason: none and minimal are applied as low, max as xhigh.
+const GPT_ALWAYS_REASONING_LEVEL_MAP: NanChatModelConfig["thinkingLevelMap"] = {
+	off: "low", minimal: "low", xhigh: "xhigh", max: "xhigh",
+};
+// Claude 5.5 models accept none, low, medium, high and max; minimal is applied as low and
+// xhigh as max.
+const CLAUDE_THINKING_LEVEL_MAP: NanChatModelConfig["thinkingLevelMap"] = {
+	off: "none", minimal: "low", xhigh: "max", max: "max",
+};
+
+/** The chat APIs NaN serves: openai-completions by default, openai-responses for the GPT 6.x models. */
+export type NanProviderApi = "openai-completions" | "openai-responses";
 
 /** @deprecated The old automatic-depth classification is obsolete; efforts can affect depth. */
 export const NAN_ADAPTIVE_REASONING_MODEL_IDS: ReadonlySet<string> = new Set();
@@ -107,9 +128,43 @@ const CHAT_MODELS: NanChatModelConfig[] = ([
 		id: "qwen3.6", name: "Qwen 3.6", input: ["text", "image"], contextWindow: 262_000,
 		thinkingLevelMap: EXTENDED_THINKING_LEVEL_MAP, maxTokens: 65_536,
 	},
+	// External-provider models (zero data retention). GPT 6.x answers tools only on
+	// /responses, so those entries declare openai-responses; the Claude and GLM 5.4
+	// entries keep openai-completions, where NaN serves their tools.
+	{
+		id: "glm5.4", name: "GLM 5.4", input: ["text", "image"], contextWindow: 1_048_576,
+		thinkingLevelMap: GLM_FORCED_REASONING_LEVEL_MAP, maxTokens: 131_072,
+	},
+	{
+		id: "claude-haiku-5-5", name: "Claude Haiku 5.5", input: ["text", "image"], contextWindow: 1_000_000,
+		thinkingLevelMap: CLAUDE_THINKING_LEVEL_MAP, maxTokens: 128_000,
+	},
+	{
+		id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", input: ["text", "image"], contextWindow: 1_000_000,
+		thinkingLevelMap: CLAUDE_THINKING_LEVEL_MAP, maxTokens: 128_000,
+	},
+	{
+		id: "claude-opus-5-5", name: "Claude Opus 5.5", input: ["text", "image"], contextWindow: 1_000_000,
+		thinkingLevelMap: CLAUDE_THINKING_LEVEL_MAP, maxTokens: 128_000,
+	},
+	{
+		id: "gpt-6.1-terra", name: "GPT 6.1 Terra", input: ["text", "image"], contextWindow: 1_050_000,
+		thinkingLevelMap: GPT_TERRA_THINKING_LEVEL_MAP, maxTokens: 128_000,
+		api: "openai-responses",
+	},
+	{
+		id: "gpt-6.1-sol", name: "GPT 6.1 Sol", input: ["text", "image"], contextWindow: 1_050_000,
+		thinkingLevelMap: GPT_ALWAYS_REASONING_LEVEL_MAP, maxTokens: 128_000,
+		api: "openai-responses",
+	},
+	{
+		id: "gpt-6-astra", name: "GPT 6 Astra", input: ["text", "image"], contextWindow: 1_050_000,
+		thinkingLevelMap: GPT_ALWAYS_REASONING_LEVEL_MAP, maxTokens: 128_000,
+		api: "openai-responses",
+	},
 ] satisfies Partial<NanChatModelConfig>[]).map((model) => ({
 	...model,
-	api: "openai-completions",
+	api: model.api ?? "openai-completions",
 	reasoning: true,
 	cost: ZERO_COST,
 	maxTokens: model.maxTokens ?? 32_768,
@@ -223,10 +278,30 @@ async function loadCompletionsApi() {
 	return (await import("@earendil-works/pi-ai/compat")).openAICompletionsApi();
 }
 
+/** Same stable-subpath preference and compat fallback as the completions factory. */
+async function loadResponsesApi() {
+	const stable = await import("@earendil-works/pi-ai/api/openai-responses.lazy").catch((error: unknown) => {
+		if (!shouldFallbackToCompatCompletionsApi(error)) throw error;
+		return undefined;
+	});
+	if (stable) return stable.openAIResponsesApi();
+	return (await import("@earendil-works/pi-ai/compat")).openAIResponsesApi();
+}
+
 /** Native auth belongs to the provider; Pi persists only a successful login result. */
-export function createNanProviderConfig(options: NanProviderOptions = {}): Provider<"openai-completions"> {
+export function createNanProviderConfig(options: NanProviderOptions = {}): Provider<NanProviderApi> {
 	const config = createCatalogConfig(options);
-	const api = piAi.lazyApi(loadCompletionsApi);
+	const completions = piAi.lazyApi(loadCompletionsApi);
+	const responses = piAi.lazyApi(loadResponsesApi);
+	// Pi dispatches a mixed-API provider through this single stream pair, so the model's own
+	// `api` decides which factory serves it; the GPT 6.x entries only work on /responses.
+	const streams = (api: NanProviderApi | undefined) =>
+		// SAFETY: each factory returns ProviderStreams for the API it implements, and `api`
+		// picks the factory bound to this exact model's api, so the union cannot cross them.
+		(api === "openai-responses" ? responses : completions) as unknown as {
+			stream: Provider<NanProviderApi>["stream"];
+			streamSimple: Provider<NanProviderApi>["streamSimple"];
+		};
 	return {
 		id: NAN_PROVIDER_ID,
 		name: "NaN",
@@ -253,11 +328,11 @@ export function createNanProviderConfig(options: NanProviderOptions = {}): Provi
 		} },
 		getModels: () => config.getModels().map((model) => ({
 			...cloneModel(model), provider: NAN_PROVIDER_ID,
-			baseUrl: NAN_PROVIDER_BASE_URL, api: "openai-completions" as const,
+			baseUrl: NAN_PROVIDER_BASE_URL, api: model.api === "openai-responses" ? "openai-responses" : "openai-completions",
 		})),
 		refreshModels: (context) => config.refreshModels(context),
-		stream: api.stream,
-		streamSimple: api.streamSimple,
+		stream: (model, context, streamOptions) => streams(model.api).stream(model, context, streamOptions),
+		streamSimple: (model, context, streamOptions) => streams(model.api).streamSimple(model, context, streamOptions),
 	};
 }
 
