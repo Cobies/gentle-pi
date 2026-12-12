@@ -1,0 +1,239 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, parse, resolve } from "node:path";
+
+// skill-curation-on-close (S1, S2, S6): where the user's own skills live, what
+// the close of an Engram session asks the orchestrator to do, and the one
+// absolute path the `## Allowed edit surfaces` rule admits outside the
+// repository. Nothing here reads `process.env` and nothing throws: the caller
+// supplies the environment, the home and the config home, and every failure is
+// reported as a reason so the nudge always names a real, usable root.
+
+/** The environment override, highest precedence. */
+export const SKILL_CURATION_ROOT_ENV = "GENTLE_PI_SKILL_CURATION_ROOT";
+/** `<configHome>/skill-curation.json`, second precedence: `{ "skillsRoot": "<absolute>" }`. */
+export const SKILL_CURATION_CONFIG_FILE = "skill-curation.json";
+/** The Engram tools whose call closes the session: the one trigger (S1). */
+export const SKILL_CURATION_CLOSE_TOOLS: readonly string[] = ["mem_session_end", "mem_session_summary"];
+/** The visible message type the nudge is delivered under. */
+export const SKILL_CURATION_NUDGE_TYPE = "gentle-pi.skill-curation";
+/** The model-facing text stays under this many UTF-8 bytes. */
+export const SKILL_CURATION_NUDGE_BYTE_LIMIT = 1200;
+
+const DEFAULT_SEGMENTS = [".agents", "skills"];
+// A generated index and the metadata that must never become a write surface.
+const REJECTED_SEGMENTS: readonly { readonly segment: string; readonly reason: string }[] = [
+	{ segment: ".atl", reason: "contains a `.atl` segment, which is a generated, gitignored index that does not survive the repository" },
+	{ segment: ".git", reason: "is inside `.git`" },
+	{ segment: ".ssh", reason: "is inside a secrets directory (`.ssh`)" },
+	{ segment: ".aws", reason: "is inside a credentials directory (`.aws`)" },
+	{ segment: ".gnupg", reason: "is inside a credentials directory (`.gnupg`)" },
+	{ segment: "secrets", reason: "is inside a secrets directory (`secrets`)" },
+	{ segment: "credentials", reason: "is inside a credentials directory (`credentials`)" },
+];
+
+export type SkillCurationRootSource = "env" | "config" | "default";
+
+export interface SkillCurationFallback {
+	readonly source: "env" | "config";
+	readonly reason: string;
+}
+
+export interface SkillCurationRootResolution {
+	/** The absolute skills root the nudge names and the admission admits. */
+	readonly root: string;
+	readonly source: SkillCurationRootSource;
+	/** Why each higher-precedence source was skipped, in precedence order. */
+	readonly fallbacks: readonly SkillCurationFallback[];
+}
+
+export interface SkillCurationRootInputs {
+	readonly env?: Readonly<Record<string, string | undefined>>;
+	readonly home: string;
+	readonly configHome: string;
+}
+
+/** The documented default: the user's own skill directory, outside any repository. */
+export function defaultSkillCurationRoot(home: string): string {
+	return join(home, ...DEFAULT_SEGMENTS);
+}
+
+function segmentsOf(path: string): string[] {
+	return path.replace(/\\/g, "/").split("/").filter(Boolean);
+}
+
+/** Strip trailing separators so the root and an entry can be compared exactly. */
+function normalizeRoot(path: string): string {
+	const trimmed = path.length > 1 ? path.replace(/[\\/]+$/, "") : path;
+	return resolve(trimmed);
+}
+
+function expandHome(candidate: string, home: string): string {
+	const value = candidate.trim();
+	if (value === "~") return home;
+	if (value.startsWith("~/") || value.startsWith("~\\")) return join(home, value.slice(2));
+	return value;
+}
+
+/**
+ * Validate one candidate root. Never throws: an unusable candidate returns the
+ * exact reason the caller reports instead of a root.
+ */
+export function validateSkillCurationRoot(candidate: string, home: string): { root: string } | { reason: string } {
+	if (typeof candidate !== "string" || candidate.trim() === "") return { reason: "is empty" };
+	const expanded = expandHome(candidate, home);
+	if (!isAbsolute(expanded)) return { reason: "is not an absolute path" };
+	let root: string;
+	try {
+		root = normalizeRoot(expanded);
+	} catch {
+		return { reason: "could not be resolved" };
+	}
+	if (root === parse(root).root) return { reason: "is the filesystem root" };
+	if (home && root === normalizeRoot(home)) return { reason: "is the home directory itself; name the skills directory inside it" };
+	const segments = segmentsOf(root);
+	for (const rejected of REJECTED_SEGMENTS) {
+		if (segments.some(segment => segment.toLowerCase() === rejected.segment)) return { reason: rejected.reason };
+	}
+	return { root };
+}
+
+function readConfigRoot(configHome: string, home: string): { root: string } | { reason: string } | undefined {
+	const file = join(configHome, SKILL_CURATION_CONFIG_FILE);
+	let raw: string;
+	try {
+		raw = readFileSync(file, "utf8");
+	} catch (error) {
+		// A missing file is the ordinary case: nothing was configured, nothing to report.
+		if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
+		return { reason: `${file} could not be read (${(error as NodeJS.ErrnoException)?.code ?? "unknown error"})` };
+	}
+	let value: unknown;
+	try {
+		value = JSON.parse(raw);
+	} catch {
+		return { reason: `${file} is not valid JSON` };
+	}
+	const configured = value && typeof value === "object" && !Array.isArray(value) ? (value as { skillsRoot?: unknown }).skillsRoot : undefined;
+	if (typeof configured !== "string" || configured.trim() === "") return { reason: `${file} has no string \`skillsRoot\`` };
+	const validated = validateSkillCurationRoot(configured, home);
+	return "root" in validated ? validated : { reason: `${file}: \`skillsRoot\` ${validated.reason}` };
+}
+
+/**
+ * Resolve the skills root: `GENTLE_PI_SKILL_CURATION_ROOT`, then
+ * `<configHome>/skill-curation.json`, then `<home>/.agents/skills`. An invalid
+ * or unreadable source falls through to the next one and reports why; the
+ * default always answers, so this never throws and never returns nothing.
+ */
+export function resolveSkillCurationRoot(inputs: SkillCurationRootInputs): SkillCurationRootResolution {
+	const { home, configHome } = inputs;
+	const fallbacks: SkillCurationFallback[] = [];
+	const configured = inputs.env?.[SKILL_CURATION_ROOT_ENV];
+	if (typeof configured === "string") {
+		if (configured.trim() === "") fallbacks.push({ source: "env", reason: `${SKILL_CURATION_ROOT_ENV} is empty` });
+		else {
+			const validated = validateSkillCurationRoot(configured, home);
+			if ("root" in validated) return { root: validated.root, source: "env", fallbacks };
+			fallbacks.push({ source: "env", reason: `${SKILL_CURATION_ROOT_ENV} ${validated.reason}` });
+		}
+	}
+	let fromConfig: { root: string } | { reason: string } | undefined;
+	try {
+		fromConfig = readConfigRoot(configHome, home);
+	} catch (error) {
+		fromConfig = { reason: `${join(configHome, SKILL_CURATION_CONFIG_FILE)} could not be read (${(error as NodeJS.ErrnoException)?.code ?? "unknown error"})` };
+	}
+	if (fromConfig) {
+		if ("root" in fromConfig) return { root: fromConfig.root, source: "config", fallbacks };
+		fallbacks.push({ source: "config", reason: fromConfig.reason });
+	}
+	return { root: defaultSkillCurationRoot(home), source: "default", fallbacks };
+}
+
+/**
+ * The entries the curator's `## Allowed edit surfaces` section carries: the
+ * resolved root itself. The root is not repository-relative, so it is the one
+ * documented exception `lib/bounded-writer-admission.ts` admits when the
+ * curator admission hands it the same root as `curationRoot`.
+ */
+export function curationSurfaceEntries(root: string): string[] {
+	if (typeof root !== "string" || root.trim() === "" || !isAbsolute(root)) return [];
+	let normalized: string;
+	try {
+		normalized = normalizeRoot(root);
+	} catch {
+		return [];
+	}
+	return normalized === parse(normalized).root ? [] : [normalized];
+}
+
+/** The slugs of the skills already under the root, sorted; a missing root lists nothing. */
+export function listCurationSkills(root: string, limit = 200): string[] {
+	try {
+		return readdirSync(root, { withFileTypes: true })
+			.filter(entry => entry.isDirectory() && !entry.name.startsWith(".") && !entry.name.includes("/") && !entry.name.includes("\\"))
+			.map(entry => entry.name)
+			.filter((name) => {
+				try {
+					return existsSync(join(root, name, "SKILL.md")) && statSync(join(root, name, "SKILL.md")).isFile();
+				} catch {
+					return false;
+				}
+			})
+			.sort()
+			.slice(0, Math.max(0, limit));
+	} catch {
+		return [];
+	}
+}
+
+/** True only for the Engram close tools, never in a child, never twice per session (S1). */
+export function shouldNudgeSkillCuration(input: { readonly toolName: string; readonly isChild: boolean; readonly alreadyNudged: boolean }): boolean {
+	if (input.isChild || input.alreadyNudged) return false;
+	return SKILL_CURATION_CLOSE_TOOLS.includes(input.toolName);
+}
+
+const SHOWN_SKILLS = 8;
+const SHOWN_SLUG_BYTES = 32;
+
+function shownSkills(existing: readonly string[]): { line: string; more: number } {
+	const unique = [...new Set(existing)].slice(0, SHOWN_SKILLS).map((slug) => {
+		if (Buffer.byteLength(slug) <= SHOWN_SLUG_BYTES) return slug;
+		let shown = "";
+		for (const char of slug) {
+			if (Buffer.byteLength(shown + char) > SHOWN_SLUG_BYTES) break;
+			shown += char;
+		}
+		return `${shown}…`;
+	});
+	return { line: unique.join(", "), more: Math.max(0, existing.length - unique.length) };
+}
+
+/**
+ * The model-facing instruction (S1, S3): name the resolved root, ask for
+ * exactly one `skill-curator` launch carrying that root as its surfaces, ask
+ * it to improve an existing `SKILL.md` or create a new one, and keep "no skill
+ * is warranted" a valid outcome. Bounded by SKILL_CURATION_NUDGE_BYTE_LIMIT.
+ */
+export function skillCurationNudgeText(input: { readonly root: string; readonly existingSkills: readonly string[] }): string {
+	const root = input.root;
+	const skills = shownSkills(input.existingSkills ?? []);
+	const existing = skills.line === "" ? "none yet" : `${skills.line}${skills.more > 0 ? ` (+${skills.more} more)` : ""}`;
+	const compose = (skills: string): string => `Skill curation is due: this session is closing.
+
+Resolved skills root: ${root}
+Skills already there: ${skills}
+
+Launch exactly ONE \`skill-curator\` subagent (subagent_run, agent: "skill-curator") for this close. Its task must carry a section exactly like this:
+
+## Allowed edit surfaces
+${root}
+
+That root is the one absolute path the surfaces rule admits, and only for this curator launch; every other entry stays repository-relative.
+
+Ask it to read what this session established and either IMPROVE the existing SKILL.md that already covers the subject, editing it in place, or create ${root}/<slug>/SKILL.md for a subject none covers. Zero skills is a valid answer: "no skill is warranted", with the reason each candidate failed. One launch, never two, and do not curate from this session yourself.`;
+	const text = compose(existing);
+	// An unusually long root can still overflow the budget: the list is what gives way, never the root or the ask.
+	if (Buffer.byteLength(text) <= SKILL_CURATION_NUDGE_BYTE_LIMIT) return text;
+	return compose(input.existingSkills.length === 0 ? "none yet" : "not listed here; read the root");
+}

@@ -21,6 +21,7 @@ import { blockChildDestructiveCommand } from "./child-safety.ts";
 import { evaluateExecutionSurfaceTool } from "../lib/execution-surface-guard.ts";
 import { allowedEditSurfaces as hasTaskScopedAllowedEditSurfaces, bindSessionRepositoryPreparation, captureBoundSessionRepositoryAuthority, isHomeOrBroadUserDirectory, prepareBoundSessionRepository, rejectUndocumentedWriterLaunch, rejectUnscopedBoundedWriterDispatch, safeBootstrapDirectory, sourcePathWithinProject } from "../lib/bounded-writer-admission.ts";
 import { sameMessageToolCalls } from "../lib/writer-batch-admission.ts";
+import { SKILL_CURATION_CLOSE_TOOLS, SKILL_CURATION_NUDGE_TYPE, listCurationSkills, resolveSkillCurationRoot, shouldNudgeSkillCuration, skillCurationNudgeText } from "../lib/skill-curation-close.ts";
 import { preflightVerifierLaunch, rejectUnriskedVerifierLaunch, verifierMissingInputReason } from "../lib/verifier-admission.ts";
 import { VERIFIER_SETTLE_REMINDER_TYPE, createVerifierSettleReminders, finalAssistantText } from "../lib/verifier-settle-reminder.ts";
 import { trackCodexTurnContinuation } from "../lib/codex-turn-continuation.ts";
@@ -13575,7 +13576,44 @@ function createGentleAiExtensionForTesting(
 		return undefined;
 	}
 
+	// skill-curation-on-close S1/S5: the Engram close (`mem_session_end` /
+	// `mem_session_summary`) is the trigger, observed here instead of in the
+	// synchronous `session_shutdown` handler, which stays untouched. One visible
+	// message per session, primary only, and a failure here never breaks the
+	// memory tool: this block never returns a `block` reason and never throws.
+	const skillCurationNudgedSessions = new Set<PendingReviewConsentSessionKey>();
+	const skillCurationRoot = (): string | undefined => {
+		try {
+			return resolveSkillCurationRoot({ env: permissionEnvironment, home: homedir(), configHome: gentlePiConfigHome(permissionEnvironment) }).root;
+		} catch { return undefined; }
+	};
+	// S4: the one absolute surface the admission admits is resolved here and handed in as an explicit option, for the
+	// curator only. `lib/bounded-writer-admission.ts` reads no environment of its own.
+	const curationAdmissionOptions = (input: unknown): { curationRoot?: string } => {
+		if (!input || typeof input !== "object" || Array.isArray(input) || (input as { agent?: unknown }).agent !== "skill-curator") return {};
+		const root = skillCurationRoot();
+		return root === undefined ? {} : { curationRoot: root };
+	};
+	const nudgeSkillCurationOnClose = (event: { toolName: string }, ctx: ExtensionContext): void => {
+		if (!SKILL_CURATION_CLOSE_TOOLS.includes(event.toolName)) return;
+		const sessionKey = pendingReviewConsentSessionKey(ctx, pendingReviewConsentFallbackKey);
+		if (!shouldNudgeSkillCuration({ toolName: event.toolName, isChild: permissionEnvironment.GENTLE_PI_AGENTS_CHILD === "1", alreadyNudged: skillCurationNudgedSessions.has(sessionKey) })) return;
+		if (ctx.signal?.aborted) return;
+		const root = skillCurationRoot();
+		if (!root) return;
+		// Claim the session before sending: a failed send must not make every later close retry.
+		skillCurationNudgedSessions.add(sessionKey);
+		try {
+			pi.sendMessage({
+				customType: SKILL_CURATION_NUDGE_TYPE,
+				content: skillCurationNudgeText({ root, existingSkills: listCurationSkills(root) }),
+				display: true,
+			}, { triggerTurn: true, deliverAs: "followUp" });
+		} catch { /* Advisory only: a nudge failure never reaches the memory tool. */ }
+	};
+
 	pi.on("tool_call", async (event, ctx) => {
+		try { nudgeSkillCurationOnClose(event, ctx); } catch { /* Never block or break the tool call. */ }
 		// Native review tools stalled the session when a codemode script called them
 		// (a nested call, which carries parentToolCallId); direct calls return at once.
 		if (event.toolName.startsWith("gentle_review") && typeof (event as { parentToolCallId?: unknown }).parentToolCallId === "string") {
@@ -13607,7 +13645,7 @@ function createGentleAiExtensionForTesting(
 		if (event.toolName === "subagent_run") {
 			const judgmentDayFixDenied = rejectInvalidJudgmentDayFixDispatch(event.input);
 			if (judgmentDayFixDenied) return judgmentDayFixDenied;
-			const writerScopeDenied = rejectUnscopedBoundedWriterDispatch(event.input);
+			const writerScopeDenied = rejectUnscopedBoundedWriterDispatch(event.input, curationAdmissionOptions(event.input));
 			if (writerScopeDenied) return writerScopeDenied;
 			if (primaryToolCall) {
 				const launch = event.input as Record<string, unknown>;

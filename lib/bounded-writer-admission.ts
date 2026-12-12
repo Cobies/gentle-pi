@@ -26,18 +26,21 @@ function isTaskScopedRepositoryRelativePath(value: string, backticked: boolean):
 	return !/[?*\[\]{}]/.test(path.split("/")[0]);
 }
 
-const INVISIBLE = /\p{Cc}|\p{Zl}|\p{Zp}/u;
-const MARKER_ONLY = /^(?:[-*+]|\d+[.)])$/;
+const INVISIBLE = /\p{Cc}|\p{Zl}|\p{Zp}/u;const MARKER_ONLY = /^(?:[-*+]|\d+[.)])$/;
 // An echoed entry is at most this many UTF-8 bytes, ellipsis included (after escaping and masking), cut on a code point.
 const SHOWN_ENTRY_BYTES = 80;
 const ELLIPSIS = "…";
 
-function surfaceEntry(source: string): { path: string; valid: boolean } {
+function surfaceEntry(source: string, options: SurfaceOptions): { path: string; valid: boolean } {
 	const line = source.replace(/^ {0,3}/, "");
 	const unlisted = line.replace(MARKDOWN_LIST_MARKER, "");
 	const quoted = unlisted.match(/^`([^`]+)`$/);
-	const path = quoted?.[1] ?? unlisted;
-	return { path, valid: !(MARKER_ONLY.test(line) || (unlisted.includes("`") && !quoted) || INVISIBLE.test(source) || !isTaskScopedRepositoryRelativePath(path, !!quoted)) };
+	const raw = quoted?.[1] ?? unlisted;
+	// skill-curation-on-close S4: the only absolute surface admitted is the configured curation root or a path under it,
+	// and only when the caller hands it in explicitly (`{ curationRoot }`). Every other absolute entry stays rejected.
+	const underRoot = curationRootPath(raw, options.curationRoot);
+	if (underRoot !== undefined) return { path: underRoot, valid: !(MARKER_ONLY.test(line) || (unlisted.includes("`") && !quoted) || INVISIBLE.test(source) || (/\p{White_Space}/u.test(raw) && !quoted)) };
+	return { path: raw, valid: !(MARKER_ONLY.test(line) || (unlisted.includes("`") && !quoted) || INVISIBLE.test(source) || !isTaskScopedRepositoryRelativePath(raw, !!quoted)) };
 }
 
 // Why an entry `surfaceEntry` rejected is invalid, and its fix. Rule (verifier blocker 3): the fix, applied
@@ -82,6 +85,31 @@ function surfaceEntryProblem(source: string): string {
 }
 
 const WHITE_SPACE = /\p{White_Space}/u;
+
+/**
+ * The one absolute surface this module admits: a configured curation root, or a path under it. The root arrives as an
+ * explicit option, never from the environment, so this module has no configuration authority of its own (S4, D2).
+ */
+export interface SurfaceOptions {
+	readonly curationRoot?: string;
+}
+
+/** `path` normalized when it is `curationRoot` itself or something under it; `undefined` preserves today's rejection. */
+function curationRootPath(path: string, curationRoot: string | undefined): string | undefined {
+	if (!curationRoot || !isAbsolute(path) || /^~/.test(path)) return undefined;
+	let root: string;
+	try {
+		root = resolve(curationRoot).replace(/[\\/]+$/, "");
+	} catch {
+		return undefined;
+	}
+	// A root that resolves to the filesystem root would admit every absolute path; it is never a curation root.
+	if (!root || root === parse(root).root) return undefined;
+	const target = resolve(path).replace(/[\\/]+$/, "");
+	if (target === root) return root;
+	if (root === "") return undefined;
+	return target.startsWith(`${root}/`) ? target : undefined;
+}
 
 // `text.split(/\p{White_Space}*,\p{White_Space}*/u).filter(Boolean)` in linear time: that regex backtracks
 // quadratically over a long whitespace run with no comma (PR #3114 review).
@@ -160,7 +188,7 @@ function shownEntry(line: string): string {
 // Prose cannot close the section, and repeated sections must agree exactly.
 // A rejection carries the concrete problem so the caller repairs only the
 // section instead of re-summarizing the whole task (gentle-shell#1713).
-function parseAllowedEditSurfaces(values: readonly unknown[]): { paths: string[] } | { problem: string } {
+function parseAllowedEditSurfaces(values: readonly unknown[], options: SurfaceOptions): { paths: string[] } | { problem: string } {
 	let expected: string[] | undefined;
 	let section = 0;
 	for (const value of values) {
@@ -171,7 +199,7 @@ function parseAllowedEditSurfaces(values: readonly unknown[]): { paths: string[]
 			const end = lines.findIndex(line => MARKDOWN_HEADING_LINE.test(line));
 			const entries = (end === -1 ? lines : lines.slice(0, end)).map(line => line.replace(/ +$/g, "")).filter(Boolean);
 			if (!entries.length) return { problem: "The `## Allowed edit surfaces` section has no entries; add one path per line before the next heading." };
-			const parsed = entries.map(surfaceEntry);
+			const parsed = entries.map(entry => surfaceEntry(entry, options));
 			const invalid = parsed.findIndex(entry => !entry.valid);
 			if (invalid !== -1) {
 				const more = parsed.slice(invalid + 1).filter(entry => !entry.valid).length;
@@ -198,15 +226,21 @@ function parseAllowedEditSurfaces(values: readonly unknown[]): { paths: string[]
 }
 
 export function allowedEditSurfaces(...values: unknown[]): string[] | undefined {
-	const parsed = parseAllowedEditSurfaces(values);
+	return allowedEditSurfacesWithOptions(values, {});
+}
+
+/** The same reader, with the explicit `{ curationRoot }` the curator admission hands in (S4). */
+export function allowedEditSurfacesWithOptions(values: readonly unknown[], options: SurfaceOptions): string[] | undefined {
+	const parsed = parseAllowedEditSurfaces(values, options);
 	return "paths" in parsed ? parsed.paths : undefined;
 }
 
-export function rejectUnscopedBoundedWriterDispatch(input: unknown): { block: true; reason: string } | undefined {
+export function rejectUnscopedBoundedWriterDispatch(input: unknown, options: SurfaceOptions = {}): { block: true; reason: string } | undefined {
 	if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
 	const record = input as Record<string, unknown>;
 	if (typeof record.agent !== "string" || !WRITER_NAMES.includes(record.agent)) return undefined;
-	const parsed = parseAllowedEditSurfaces([record.task, record.context]);
+	// The absolute exception is the curator's alone: handing the option in for any other bounded writer changes nothing.
+	const parsed = parseAllowedEditSurfaces([record.task, record.context], record.agent === "skill-curator" ? options : {});
 	if ("paths" in parsed) return undefined;
 	return { block: true, reason: `${parsed.problem} ${WRITER_EDIT_SURFACE_REJECTION}` };
 }

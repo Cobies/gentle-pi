@@ -4,32 +4,31 @@ Lazy addon: the close procedure that leaves project-specific skills behind, inde
 
 ## When
 
-Run it while closing a unit whose work established durable domain knowledge a future session would otherwise rediscover:
+Two moments, and the first one is the default:
 
-- a thesis, its argument structure and its citation contract;
-- a regulatory or standards corpus and how this project cites it;
-- a codebase's API contract, invariants, or data model a caller depends on;
-- a domain workflow with real decision gates (units, rounding, retention, review authority).
+- **The Engram close.** A close is `mem_session_end` or `mem_session_summary`. Gentle AI observes that tool call in the primary session and answers it with one visible nudge naming the resolved skills root, so the curation step arrives with the session's close instead of being remembered. It fires once per session, never in a child session, and never blocks the memory tool.
+- **A close that established durable domain knowledge** before then: a thesis, its argument structure and its citation contract; a regulatory or standards corpus and how this project cites it; a codebase's API contract, invariants, or data model a caller depends on; a domain workflow with real decision gates (units, rounding, retention, review authority).
 
 Not for routine fixes, formatting, dependency bumps, or any close whose knowledge is already in the diff, the tests, or an existing skill.
 
 ## How often, and where
 
-- Once per close. At most one curation run; it writes 0..3 skills.
-- Never in `session_shutdown`. That handler is deliberately synchronous and already delays session close: curation belongs to the ODD close step or to an explicit command, never to the shutdown hook.
-- Source of truth for skills is `<cwd>/skills/<slug>/SKILL.md`. Never `.atl/skills/`: `.atl/.gitignore` is `*`, so it is a generated index that does not survive the repository.
+- Once per close. At most one curation run; it writes or improves 0..3 skills.
+- **Never in `session_shutdown`.** That handler is deliberately synchronous and already delays session close: the Engram close is the trigger, never the shutdown hook, and a close leaves the shutdown handler exactly as it is.
+- The root is resolved once, with this precedence: `GENTLE_PI_SKILL_CURATION_ROOT`, then `<configHome>/skill-curation.json` with `{ "skillsRoot": "<absolute path>" }`, then `~/.agents/skills`. An invalid or unreadable source falls back to the next one. The nudge names the resolved root, so the destination is never guessed.
+- A repository that versions its own skills keeps them at the repository's own root, `<cwd>/skills/<slug>/SKILL.md`; the user's root above is where personal, cross-repository skills live. Never `.atl/skills/`: `.atl/.gitignore` is `*`, so it is a generated index that does not survive the repository.
 
 ## Steps
 
 1. Name what the close actually established: the durable, non-obvious, domain-specific knowledge, with `path:line` evidence. If you cannot name it, stop here and report that no skill is warranted.
 2. Delegate exactly one `skill-curator` run. Its task carries:
-   - `## Allowed edit surfaces` with `skills/**` (or a narrower skills path);
+   - `## Allowed edit surfaces` with the resolved skills root on its own line (a repository-relative skills path such as `skills/**` when the skills live in the repository). That absolute root is the one exception the admission admits, and only for this curator launch;
    - the evidence from step 1;
-   - the existing skills it must not duplicate.
+   - the existing skills it must improve instead of duplicating.
 
-   Never run a second curator in the same close, and never widen the submission yourself.
-3. Confirm the result: each new `<cwd>/skills/<slug>/SKILL.md` exists with its six sections, and `.atl/skill-registry.md` lists it (the watcher usually refreshes on its own; fallback `/skill-registry:refresh`).
-4. Report what was added, with path and trigger per skill, or that none were warranted and why.
+   Ask for IMPROVEMENT when an existing `SKILL.md` already covers the subject: the curator edits that file in place. Otherwise it creates `<root>/<slug>/SKILL.md`. Never run a second curator in the same close, and never widen the submission yourself.
+3. Confirm the result: each new or improved `<slug>/SKILL.md` exists with its six sections, and `.atl/skill-registry.md` lists it (the watcher usually refreshes on its own; fallback `/skill-registry:refresh`).
+4. Report what was added or improved, with path and trigger per skill, or that none were warranted and why.
 
 ## Hard rules
 

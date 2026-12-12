@@ -4872,6 +4872,33 @@ test("subagent_consult reports what a child DID from its persisted thread, never
 	assert.match((await tools.get("subagent_consult")!.execute("x4", { task_id: "consult-child", max_bytes: -5 }, undefined, undefined, ctx)).content[0].text, /^Error: max_bytes must be a positive byte count/);
 });
 
+test("the configured skills root is the one absolute surface a curator launch admits", async (t) => {
+	const h = fakePi(), runtime = deps();
+	const skillsRoot = join(root, "curation-skills");
+	mkdirSync(join(skillsRoot, "existing-skill"), { recursive: true });
+	const curator = join(home, ".pi", "agent", "agents", "skill-curator.md");
+	writeFileSync(curator, "---\ndescription: curates project skills\ntools: [read, write, edit, ls]\nmode: task\n---\nYou curate.");
+	t.after(() => rmSync(curator, { force: true }));
+	// The admission reads the launch environment the extension was installed with, not the harness's own.
+	runtime.deps.env = { ...runtime.deps.env, GENTLE_PI_SKILL_CURATION_ROOT: skillsRoot };
+	gentleAgents(h.pi, {}, runtime.deps);
+	const { ctx } = fakeContext();
+	await h.fire("session_start", ctx);
+	const run = t.mock.method(AgentRunner.prototype, "run", (request: TaskRequest) => ({ id: "curated", agent: request.agent.name, label: request.label ?? "", mode: request.mode,
+		status: TASK_STATUS.COMPLETED, cwd, prompt: request.prompt, parentSessionId: request.parentSessionId,
+		createdAt: 1, startedAt: 1, endedAt: 2, model: "fixture", thinking: undefined, sessionPath: null, error: null, result: "curated", lastStep: "Done",
+		lastActivityAt: 2, turns: 1, toolCalls: 0, tokens: 0, cost: 0 }));
+	const launch = (surface: string) => h.tools.get("subagent_run")!.execute("curate", { agent: "skill-curator", task: `Curate.\n\n## Allowed edit surfaces\n- ${surface}`, mode: "background" }, undefined, undefined, ctx);
+	await launch(skillsRoot);
+	assert.equal(run.mock.callCount(), 1, "the configured root is admitted at launch, not only by the tool_call hook");
+	await assert.rejects(launch("/etc"), /Allowed edit surfaces|absolute|repository/i);
+	assert.equal(run.mock.callCount(), 1, "every other absolute path is still rejected before allocation");
+	await launch(join(skillsRoot, "existing-skill"));
+	assert.equal(run.mock.callCount(), 2, "a path under the configured root is admitted: improving an existing skill");
+	await assert.rejects(launch(join(root, "another-skills-root")), /Allowed edit surfaces|absolute|repository/i);
+	assert.equal(run.mock.callCount(), 2, "a different skills root is still rejected");
+});
+
 test("once the last task is done the card asks for one frame when its finished row expires, so an idle terminal clears it", async () => {
 	const { pi, tools, fire } = fakePi();
 	const harness = deps();
