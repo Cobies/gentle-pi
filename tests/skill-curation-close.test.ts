@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import test, { after } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createGentleAiExtension } from "../extensions/gentle-ai.ts";
@@ -394,4 +394,49 @@ test("the listing names only directories that carry a SKILL.md", () => {
 	writeFileSync(join(root, ".hidden", "SKILL.md"), "---\nname: .hidden\n---\n");
 	assert.deepEqual(listCurationSkills(root), ["a-skill", "b-skill"]);
 	assert.deepEqual(listCurationSkills(join(home, "missing")), [], "a root that does not exist yet lists nothing and never throws");
+});
+
+// Verification follow-ups (A1, A3, A5): a hostile root can never become the
+// curator's write surface, and a failing nudge can never break the close tool.
+
+test("a configured root outside the home directory is refused and the default answers", () => {
+	const { home, configHome } = fixture();
+	const defaultRoot = join(home, ".agents", "skills");
+	for (const hostile of ["/etc", "/usr", "/var", "/boot"]) {
+		const resolved = resolveSkillCurationRoot({ env: { [SKILL_CURATION_ROOT_ENV]: hostile }, home, configHome });
+		assert.equal(resolved.root, defaultRoot, hostile);
+		assert.equal(resolved.source, "default", hostile);
+		assert.match(resolved.fallbacks[0]!.reason, /system directory|is the filesystem root|is the home directory itself/, hostile);
+	}
+	// The owner's choice outside the home stays admitted as long as it is not a system root.
+	assert.equal(resolveSkillCurationRoot({ env: { [SKILL_CURATION_ROOT_ENV]: join(home, "..", "documentation-skills") }, home, configHome }).root, join(home, "..", "documentation-skills"));
+	const chosen = join(home, "documentation-skills");
+	assert.equal(resolveSkillCurationRoot({ env: { [SKILL_CURATION_ROOT_ENV]: chosen }, home, configHome }).root, chosen);
+});
+
+test("a relative or missing home never yields a relative default root", () => {
+	for (const home of ["", "relative/home", undefined as unknown as string]) {
+		const resolved = resolveSkillCurationRoot({ home, configHome: "/tmp/config", env: {} });
+		assert.equal(isAbsolute(resolved.root), true, `home ${String(home)} produced ${resolved.root}`);
+	}
+});
+
+test("the Engram close never throws and never blocks when the nudge cannot be sent", async () => {
+	const { home, configHome } = fixture();
+	const handlers = new Map<string, ToolCallHandler>();
+	const pi = {
+		on(name: string, handler: ToolCallHandler) { handlers.set(name, handler); },
+		events: { emit() {} },
+		registerCommand() {},
+		registerTool() {},
+		sendMessage() { throw new Error("send failed"); },
+	} as unknown as ExtensionAPI;
+	createGentleAiExtension({ nativeReviewCli: null, processEnv: { [SKILL_CURATION_ROOT_ENV]: join(home, "skills"), GENTLE_PI_CONFIG_HOME: configHome } })(pi);
+	const cwd = mkdtempSync(join(tmpdir(), "skill-curation-throw-"));
+	scratchRoots.push(cwd);
+	for (const toolName of SKILL_CURATION_CLOSE_TOOLS) {
+		const toolCall = handlers.get("tool_call")!;
+		await assert.doesNotReject(async () => toolCall({ toolName, input: {} }, sessionContext(cwd, `throw-${toolName}`)));
+		assert.equal(await toolCall({ toolName, input: {} }, sessionContext(cwd, `throw-again-${toolName}`)), undefined, toolName);
+	}
 });

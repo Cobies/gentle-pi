@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, parse, resolve } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, parse, relative, resolve } from "node:path";
 
 // skill-curation-on-close (S1, S2, S6): where the user's own skills live, what
 // the close of an Engram session asks the orchestrator to do, and the one
@@ -74,6 +75,9 @@ function expandHome(candidate: string, home: string): string {
 	return value;
 }
 
+/** Directories that are never a user's skills root, whatever the environment says. */
+const SYSTEM_ROOT_SEGMENTS = new Set(["etc", "usr", "bin", "sbin", "lib", "lib32", "lib64", "libx32", "boot", "dev", "proc", "sys", "var", "root", "run", "opt", "srv"]);
+
 /**
  * Validate one candidate root. Never throws: an unusable candidate returns the
  * exact reason the caller reports instead of a root.
@@ -89,7 +93,19 @@ export function validateSkillCurationRoot(candidate: string, home: string): { ro
 		return { reason: "could not be resolved" };
 	}
 	if (root === parse(root).root) return { reason: "is the filesystem root" };
-	if (home && root === normalizeRoot(home)) return { reason: "is the home directory itself; name the skills directory inside it" };
+	if (home && isAbsolute(home)) {
+		const homeRoot = normalizeRoot(home);
+		if (root === homeRoot) return { reason: "is the home directory itself; name the skills directory inside it" };
+		// The configured root is the one path outside the repository the curator may
+		// write. Inside the home is the owner's own choice. Outside it, a system root
+		// (/etc, /usr, /var, ...) can never become that surface -- checked after the
+		// home test so a home that itself lives under such a path still works.
+		const fromHome = relative(homeRoot, root);
+		const insideHome = fromHome !== "" && !fromHome.startsWith("..") && !isAbsolute(fromHome);
+		if (!insideHome && SYSTEM_ROOT_SEGMENTS.has(segmentsOf(root)[0]?.toLowerCase() ?? "")) {
+			return { reason: "is a system directory; a curation root must be a user-writable skills directory" };
+		}
+	}
 	const segments = segmentsOf(root);
 	for (const rejected of REJECTED_SEGMENTS) {
 		if (segments.some(segment => segment.toLowerCase() === rejected.segment)) return { reason: rejected.reason };
@@ -126,7 +142,9 @@ function readConfigRoot(configHome: string, home: string): { root: string } | { 
  * default always answers, so this never throws and never returns nothing.
  */
 export function resolveSkillCurationRoot(inputs: SkillCurationRootInputs): SkillCurationRootResolution {
-	const { home, configHome } = inputs;
+	// A missing or relative HOME must never produce a relative default root (A5).
+	const home = typeof inputs.home === "string" && isAbsolute(inputs.home) ? inputs.home : homedir();
+	const { configHome } = inputs;
 	const fallbacks: SkillCurationFallback[] = [];
 	const configured = inputs.env?.[SKILL_CURATION_ROOT_ENV];
 	if (typeof configured === "string") {

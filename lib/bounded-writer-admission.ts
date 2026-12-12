@@ -26,7 +26,8 @@ function isTaskScopedRepositoryRelativePath(value: string, backticked: boolean):
 	return !/[?*\[\]{}]/.test(path.split("/")[0]);
 }
 
-const INVISIBLE = /\p{Cc}|\p{Zl}|\p{Zp}/u;const MARKER_ONLY = /^(?:[-*+]|\d+[.)])$/;
+const INVISIBLE = /\p{Cc}|\p{Zl}|\p{Zp}/u;
+const MARKER_ONLY = /^(?:[-*+]|\d+[.)])$/;
 // An echoed entry is at most this many UTF-8 bytes, ellipsis included (after escaping and masking), cut on a code point.
 const SHOWN_ENTRY_BYTES = 80;
 const ELLIPSIS = "…";
