@@ -1024,12 +1024,14 @@ A dynamic specialist is one of those archetypes plus an ephemeral specialization
 | Field | Contract |
 | :--- | :--- |
 | `domain` | required, one of `code`, `docs`, `research`, `data`, `infra`, `design`, `custom` |
-| `mission` | required, 700 characters |
-| `knowledge` | at most 8 entries of 280 characters, evidence the parent already established (`path:line`, command output) |
-| `checklist` | at most 6 entries of 280 characters, one observable acceptance criterion each |
-| `avoid` | at most 4 entries of 280 characters, the non-goals of this run |
-| `output` | 700 characters, the shape of the report the parent needs back |
+| `mission` | required, 700 UTF-8 bytes |
+| `knowledge` | at most 8 entries of 280 UTF-8 bytes, evidence the parent already established (`path:line`, command output) |
+| `checklist` | at most 6 entries of 280 UTF-8 bytes, one observable acceptance criterion each |
+| `avoid` | at most 4 entries of 280 UTF-8 bytes, the non-goals of this run |
+| `output` | 700 UTF-8 bytes, the shape of the report the parent needs back |
 | rendered block | 8192 UTF-8 bytes |
+
+Every bound counts UTF-8 bytes, not characters, so a value inside each field's bound always fits the block ceiling: the maximal valid specialization is 6,440 bytes of content.
 
 A value of the wrong type, or one over a bound, is refused with the reason — and, for a bound, the limit — instead of being cut; blank and duplicate list entries are dropped. The block renders as its own `## Dynamic specialization` section — domain, its one-line guidance, mission, established evidence, checklist, non-goals, output contract — and composes after the task and the optional `## Context`. `subagent_continue` takes no specialization.
 

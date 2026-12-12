@@ -3580,16 +3580,24 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 		required: ["task_id"],
 		properties: {
 			task_id: { type: "string", description: "Task id from subagent_list_tasks or the run result." },
-			tail: { type: "number", description: "Analyze only the most recent N thread items, so a long run can be read in slices." },
-			max_bytes: { type: "number", description: `Byte ceiling for the digest (default ${DIGEST_LIMITS.maxBytes}).` },
+			tail: { type: "number", description: "Analyze only the most recent N thread items (N >= 1), so a long run can be read in slices." },
+			max_bytes: { type: "number", description: `Byte ceiling for the digest (default ${DIGEST_LIMITS.maxBytes}, minimum 256).` },
 		},
 	}, async (params, ctx) => {
 		const task = await resolveTask(String(params.task_id));
 		if (!task) return unknownTask(params.task_id, ctx);
 		const thread = store.thread(task.id);
 		if (!thread) return text(`Error: the thread of task ${task.id} is unavailable, so its activity cannot be reported. Use subagent_result for its answer.`, { error: "thread unavailable" });
-		const tail = typeof params.tail === "number" && Number.isFinite(params.tail) && params.tail > 0 ? Math.floor(params.tail) : undefined;
-		const maxBytes = typeof params.max_bytes === "number" && Number.isFinite(params.max_bytes) && params.max_bytes > 0 ? Math.floor(params.max_bytes) : undefined;
+		const tailValue: unknown = params.tail;
+		if (tailValue !== undefined && (typeof tailValue !== "number" || !Number.isFinite(tailValue) || tailValue < 1)) {
+			return text(`Error: tail must be a positive thread-item count (got ${String(tailValue)}); omit it to read the whole thread.`, { error: "invalid tail" });
+		}
+		const maxValue: unknown = params.max_bytes;
+		if (maxValue !== undefined && (typeof maxValue !== "number" || !Number.isFinite(maxValue) || maxValue < 1)) {
+			return text(`Error: max_bytes must be a positive byte count (got ${String(maxValue)}).`, { error: "invalid max_bytes" });
+		}
+		const tail = tailValue === undefined ? undefined : Math.floor(tailValue as number);
+		const maxBytes = maxValue === undefined ? undefined : Math.max(256, Math.floor(maxValue as number));
 		const digest = buildActivityDigest(thread, { ...(tail === undefined ? {} : { tail }), ...(maxBytes === undefined ? {} : { maxBytes }) });
 		const head = `Activity of ${task.agent} (task ${task.id}, ${task.status}). ${digest.text}`;
 		return text(`${head}\n\nThis is what the child did, not what it concluded: subagent_result carries the report.`, { gentleAgents: { taskId: task.id, agent: task.agent, status: task.status }, activityDigest: { ...digest.counts, entries: digest.entries, bytes: digest.bytes, truncated: digest.truncated } });

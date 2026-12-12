@@ -20,6 +20,10 @@ export interface Specialization {
 
 // Bounds exist so an inline specialization can never inflate the child's prompt
 // out of budget: the maximal valid specialization still renders under blockBytes.
+// Bounds are UTF-8 BYTES, not characters: a char bound lets a multibyte payload
+// (Spanish accents, CJK) render past the block ceiling, which then refuses a
+// value every per-field bound accepted. 700 + 700 + 18x280 = 6,440 bytes, so the
+// maximal valid specialization always fits under blockBytes by construction.
 export const SPECIALIZATION_LIMITS = {
 	mission: 700,
 	item: 280,
@@ -63,7 +67,7 @@ function text(raw: unknown, field: string, limit: number, required: boolean): st
 		if (required) throw new InvalidSpecialization(`specialization.${field} is required`);
 		return undefined;
 	}
-	if (value.length > limit) throw new InvalidSpecialization(`specialization.${field} exceeds its ${limit}-character bound (${value.length})`);
+	if (value.length > limit) throw new InvalidSpecialization(`specialization.${field} exceeds its ${limit}-byte bound (${Buffer.byteLength(value, "utf8")})`);
 	return value;
 }
 
@@ -76,7 +80,7 @@ function list(raw: unknown, field: string, maxItems: number): string[] {
 		if (typeof entry !== "string") throw new InvalidSpecialization(`specialization.${field} must be a list of strings`);
 		const value = entry.trim();
 		if (value.length === 0 || seen.has(value)) continue;
-		if (value.length > SPECIALIZATION_LIMITS.item) throw new InvalidSpecialization(`specialization.${field} entry exceeds its ${SPECIALIZATION_LIMITS.item}-character bound (${value.length})`);
+		if (value.length > SPECIALIZATION_LIMITS.item) throw new InvalidSpecialization(`specialization.${field} entry exceeds its ${SPECIALIZATION_LIMITS.item}-byte bound (${Buffer.byteLength(value, "utf8")})`);
 		seen.add(value);
 		kept.push(value);
 	}

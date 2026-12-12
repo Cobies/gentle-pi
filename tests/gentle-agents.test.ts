@@ -4867,6 +4867,9 @@ test("subagent_consult reports what a child DID from its persisted thread, never
 	const counts = consulted.details.activityDigest as { reads: number; failures: number; notes: number; truncated: boolean };
 	assert.deepEqual([counts.reads, counts.failures, counts.notes, counts.truncated], [1, 1, 1, false]);
 	assert.match((await tools.get("subagent_consult")!.execute("x2", { task_id: "nope" }, undefined, undefined, ctx)).content[0].text, /^Error: no task nope\./);
+	// A paginating parent must learn its tail was unusable instead of silently getting the whole thread.
+	assert.match((await tools.get("subagent_consult")!.execute("x3", { task_id: "consult-child", tail: 0 }, undefined, undefined, ctx)).content[0].text, /^Error: tail must be a positive thread-item count/);
+	assert.match((await tools.get("subagent_consult")!.execute("x4", { task_id: "consult-child", max_bytes: -5 }, undefined, undefined, ctx)).content[0].text, /^Error: max_bytes must be a positive byte count/);
 });
 
 test("once the last task is done the card asks for one frame when its finished row expires, so an idle terminal clears it", async () => {
