@@ -233,13 +233,13 @@ export function stripResponsesOutputOnlyFields(requestBody        )         {
 }
 
 /** Sanitizes the `/responses` body in flight; every other fetch behavior stays untouched. */
-function withResponsesBodySanitizer                                    (options   )    {
-	const delegate = options.fetch ?? globalThis.fetch;
+function withResponsesBodySanitizer                                    (options               )    {
+	const delegate = options?.fetch ?? globalThis.fetch;
 	const sanitizing = async (input                             , init                              ) => {
 		const body = init?.body;
 		return delegate(input, typeof body === "string" ? { ...init, body: stripResponsesOutputOnlyFields(body) } : init);
 	};
-	return { ...options, fetch: sanitizing                 };
+	return { ...options, fetch: sanitizing                 }     ;
 }
 
 /** Returns undefined on an unusable response; an empty data array is authoritative. */
@@ -346,7 +346,8 @@ export function createNanProviderConfig(options                     = {})       
 
 		 ;
 	// Only the `/responses` body needs sanitizing; completions keeps Pi's request untouched.
-	const requestOptionsFor =                                     (api                            , options   )    =>
+	// Provider.stream/streamSimple declare `options?`, so an omitted argument stays omitted here.
+	const requestOptionsFor =                                     (api                            , options               )                =>
 		api === "openai-responses" ? withResponsesBodySanitizer(options) : options;
 	return {
 		id: NAN_PROVIDER_ID,

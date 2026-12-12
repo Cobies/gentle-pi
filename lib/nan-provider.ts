@@ -232,13 +232,13 @@ export function stripResponsesOutputOnlyFields(requestBody: string): string {
 }
 
 /** Sanitizes the `/responses` body in flight; every other fetch behavior stays untouched. */
-function withResponsesBodySanitizer<T extends { fetch?: typeof fetch }>(options: T): T {
-	const delegate = options.fetch ?? globalThis.fetch;
+function withResponsesBodySanitizer<T extends { fetch?: typeof fetch }>(options: T | undefined): T {
+	const delegate = options?.fetch ?? globalThis.fetch;
 	const sanitizing = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 		const body = init?.body;
 		return delegate(input, typeof body === "string" ? { ...init, body: stripResponsesOutputOnlyFields(body) } : init);
 	};
-	return { ...options, fetch: sanitizing as typeof fetch };
+	return { ...options, fetch: sanitizing as typeof fetch } as T;
 }
 
 /** Returns undefined on an unusable response; an empty data array is authoritative. */
@@ -345,7 +345,8 @@ export function createNanProviderConfig(options: NanProviderOptions = {}): Provi
 			streamSimple: Provider<NanProviderApi>["streamSimple"];
 		};
 	// Only the `/responses` body needs sanitizing; completions keeps Pi's request untouched.
-	const requestOptionsFor = <T extends { fetch?: typeof fetch }>(api: NanProviderApi | undefined, options: T): T =>
+	// Provider.stream/streamSimple declare `options?`, so an omitted argument stays omitted here.
+	const requestOptionsFor = <T extends { fetch?: typeof fetch }>(api: NanProviderApi | undefined, options: T | undefined): T | undefined =>
 		api === "openai-responses" ? withResponsesBodySanitizer(options) : options;
 	return {
 		id: NAN_PROVIDER_ID,
