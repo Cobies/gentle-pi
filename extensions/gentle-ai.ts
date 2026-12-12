@@ -21,7 +21,7 @@ import { blockChildDestructiveCommand } from "./child-safety.ts";
 import { evaluateExecutionSurfaceTool } from "../lib/execution-surface-guard.ts";
 import { allowedEditSurfaces as hasTaskScopedAllowedEditSurfaces, bindSessionRepositoryPreparation, captureBoundSessionRepositoryAuthority, isHomeOrBroadUserDirectory, prepareBoundSessionRepository, rejectUndocumentedWriterLaunch, rejectUnscopedBoundedWriterDispatch, safeBootstrapDirectory, sourcePathWithinProject } from "../lib/bounded-writer-admission.ts";
 import { sameMessageToolCalls } from "../lib/writer-batch-admission.ts";
-import { SKILL_CURATION_CLOSE_TOOLS, SKILL_CURATION_NUDGE_TYPE, listCurationSkills, resolveSkillCurationRoot, shouldNudgeSkillCuration, skillCurationNudgeText } from "../lib/skill-curation-close.ts";
+import { SKILL_CURATION_NUDGE_TYPE, listCurationSkills, memoryCloseToolName, resolveSkillCurationRoot, shouldNudgeSkillCuration, skillCurationNudgeText } from "../lib/skill-curation-close.ts";
 import { preflightVerifierLaunch, rejectUnriskedVerifierLaunch, verifierMissingInputReason } from "../lib/verifier-admission.ts";
 import { VERIFIER_SETTLE_REMINDER_TYPE, createVerifierSettleReminders, finalAssistantText } from "../lib/verifier-settle-reminder.ts";
 import { trackCodexTurnContinuation } from "../lib/codex-turn-continuation.ts";
@@ -13595,7 +13595,8 @@ function createGentleAiExtensionForTesting(
 		return root === undefined ? {} : { curationRoot: root };
 	};
 	const nudgeSkillCurationOnClose = (event: { toolName: string }, ctx: ExtensionContext): void => {
-		if (!SKILL_CURATION_CLOSE_TOOLS.includes(event.toolName)) return;
+		// One rule for bare and MCP-qualified names: the hook must not carry its own copy.
+		if (memoryCloseToolName(event.toolName) === undefined) return;
 		const sessionKey = pendingReviewConsentSessionKey(ctx, pendingReviewConsentFallbackKey);
 		if (!shouldNudgeSkillCuration({ toolName: event.toolName, isChild: permissionEnvironment.GENTLE_PI_AGENTS_CHILD === "1", alreadyNudged: skillCurationNudgedSessions.has(sessionKey) })) return;
 		if (ctx.signal?.aborted) return;

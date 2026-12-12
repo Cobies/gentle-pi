@@ -273,6 +273,26 @@ test("the nudge fires only for the Engram close tools, never for a child, never 
 	}
 });
 
+// Pi reports a memory tool under its bare name, and — through an MCP server — as
+// `mcp__<server>__<tool>`. Both close the session; a lookalike leaf never does, and
+// the qualification cannot smuggle in a non-close tool from the same server.
+test("an MCP-qualified close tool nudges, and no lookalike name does", () => {
+	for (const toolName of [
+		"mcp__engram__mem_session_end",
+		"mcp__engram__mem_session_summary",
+		"mcp__another-server__mem_session_end",
+	]) assert.equal(shouldNudgeSkillCuration({ toolName, isChild: false, alreadyNudged: false }), true, `${toolName} closes the session`);
+
+	for (const toolName of [
+		// A qualified non-close tool from the very server the trigger names.
+		"mcp__engram__mem_save", "mcp__engram__mem_search", "mcp__engram__mem_context",
+		// Close-tool lookalikes: a suffix, a prefix, and a leaf suffix.
+		"mem_session_end_v2", "not_mem_session_end", "mem_session_endings",
+		// Malformed qualifications that never resolve to a real leaf.
+		"mcp__mem_session_end", "mem_session_end__extra", "mcp__engram__mem_session", "mcp__engram__mem_session_end__x",
+	]) assert.equal(shouldNudgeSkillCuration({ toolName, isChild: false, alreadyNudged: false }), false, `${toolName} is not a close`);
+});
+
 // ---------------------------------------------------------------------------
 // The model-facing text: it names the resolved root and asks for one launch.
 // ---------------------------------------------------------------------------
@@ -364,8 +384,24 @@ test("a second close in the same session is silent", async () => {
 	assert.equal(sent.length, 1, "one nudge per session, whatever close tool follows it");
 });
 
-test("a child session is never nudged", async () => {
+// The MCP qualification is a transport detail, not a second trigger: the once-per-session
+// rule must hold across the bare and qualified spellings of the same close.
+test("an MCP-qualified close nudges among mixed spellings exactly once", async () => {
 	const { home, configHome } = fixture();
+	const root = join(home, "skills");
+	const { sent, toolCall } = harness({ GENTLE_PI_SKILL_CURATION_ROOT: root, GENTLE_PI_CONFIG_HOME: configHome });
+	const cwd = mkdtempSync(join(tmpdir(), "skill-curation-cwd-"));
+	scratchRoots.push(cwd);
+	const ctx = sessionContext(cwd, "mcp-close-session");
+	for (const toolName of ["mcp__engram__mem_session_summary", "mem_session_end", "mcp__engram__mem_session_end", "mcp__engram__mem_save"]) {
+		try { await toolCall({ toolName, input: {} }, ctx); } catch { /* Advisory only. */ }
+	}
+	assert.equal(sent.length, 1, "one nudge, whichever spelling closes the session first");
+	assert.equal(sent[0].message.customType, "gentle-pi.skill-curation");
+	assert.ok(String(sent[0].message.content).includes(root), "the message names the resolved root");
+});
+
+test("a child session is never nudged", async () => {	const { home, configHome } = fixture();
 	const sent = await closeToolCall({ GENTLE_PI_SKILL_CURATION_ROOT: join(home, "skills"), GENTLE_PI_CONFIG_HOME: configHome, GENTLE_PI_AGENTS_CHILD: "1" }, "mem_session_end", "child");
 	assert.deepEqual(sent, []);
 });

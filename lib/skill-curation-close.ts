@@ -15,6 +15,10 @@ export const SKILL_CURATION_ROOT_ENV = "GENTLE_PI_SKILL_CURATION_ROOT";
 export const SKILL_CURATION_CONFIG_FILE = "skill-curation.json";
 /** The Engram tools whose call closes the session: the one trigger (S1). */
 export const SKILL_CURATION_CLOSE_TOOLS: readonly string[] = ["mem_session_end", "mem_session_summary"];
+/** The separator Pi uses between an MCP server id and its tool name. */
+const MCP_TOOL_SEPARATOR = "__";
+/** The prefix that marks a tool name as MCP-qualified. */
+const MCP_TOOL_PREFIX = "mcp";
 /** The visible message type the nudge is delivered under. */
 export const SKILL_CURATION_NUDGE_TYPE = "gentle-pi.skill-curation";
 /** The model-facing text stays under this many UTF-8 bytes. */
@@ -205,10 +209,27 @@ export function listCurationSkills(root: string, limit = 200): string[] {
 	}
 }
 
+/**
+ * The close tool a call names, or undefined (S1). Pi reports a memory tool under its bare
+ * name, and through an MCP server as `mcp__<server>__<tool>`; comparing the whole string
+ * stayed silent for every qualified close, which is indistinguishable from no trigger at
+ * all. Only a leaf that is itself a close tool counts, so `mcp__engram__mem_save` never
+ * fires it, and neither do the lookalikes `mem_session_end_v2`, `not_mem_session_end` or a
+ * malformed `mcp__<tool>` that names no server.
+ */
+export function memoryCloseToolName(toolName: string): string | undefined {
+	if (typeof toolName !== "string") return undefined;
+	if (SKILL_CURATION_CLOSE_TOOLS.includes(toolName)) return toolName;
+	const segments = toolName.split(MCP_TOOL_SEPARATOR);
+	if (segments.length < 3 || segments[0] !== MCP_TOOL_PREFIX) return undefined;
+	const leaf = segments.at(-1) ?? "";
+	return SKILL_CURATION_CLOSE_TOOLS.includes(leaf) ? leaf : undefined;
+}
+
 /** True only for the Engram close tools, never in a child, never twice per session (S1). */
 export function shouldNudgeSkillCuration(input: { readonly toolName: string; readonly isChild: boolean; readonly alreadyNudged: boolean }): boolean {
 	if (input.isChild || input.alreadyNudged) return false;
-	return SKILL_CURATION_CLOSE_TOOLS.includes(input.toolName);
+	return memoryCloseToolName(input.toolName) !== undefined;
 }
 
 const SHOWN_SKILLS = 8;
