@@ -23,12 +23,14 @@ const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 // Maintained chat subset from https://nan.builders/docs/models.
 // Decimal bounds conservatively interpret the documented 1M/262K/131K/393K/64K labels.
 // Pi models text/image inputs only; documented audio/video inputs are not advertised.
-// Reasoning and answer share the output budget. DeepSeek Flash uses its exact published
-// 393,216 budget and GLM 5.3 Flash its exact published 131,072 (NaN lowers anything
-// above); Qwen 3.8 Flash retains 131,000 and Gemma 4, Qwen 3.6 and Qwen 4 35B A3B
-// retain 65,536. The larger models publish Max answer caps (Kimi K3.1 Pro 1M, Qwen 3.8
-// Max and Qwen 4 Max 131K, DeepSeek V4 Pro 393K, Hy4 and Hy4 Flash 64K); glm5.3
-// publishes no maximum, keeps 32,768, and is text-only (no image input).
+// Pi sends max_completion_tokens (DeepSeek Flash: max_tokens); NaN treats both as a total
+// reasoning-plus-answer budget. DeepSeek Flash uses its exact published 393,216 budget and
+// GLM 5.3 Flash and GLM 5.4 their exact published 131,072 (NaN lowers anything above);
+// Qwen 3.8 Flash retains 131,000 and Gemma 4, Qwen 3.6 and Qwen 4 35B A3B retain 65,536. The larger models publish Max answer caps (Kimi K3.1
+// Pro 1M, Qwen 3.8 Max and Qwen 4 Max 131K, DeepSeek V4 Pro 393K, Claude 128,000, Hy4 and
+// Hy4 Flash 64K); glm5.3 publishes no maximum, keeps 32,768, and is text-only (no image input).
+// The GPT 6.x models route through /responses: on chat completions they reject function
+// tools (Terra unless reasoning is none), and every Pi agent request carries tools.
 // Pi requires explicit xhigh/max mappings to offer those levels; missing ordinary
 // levels pass through. GLM always reasons, while none disables all other models.
 const GLM_THINKING_LEVEL_MAP                                         = {
@@ -37,13 +39,13 @@ const GLM_THINKING_LEVEL_MAP                                         = {
 const EXTENDED_THINKING_LEVEL_MAP                                         = {
 	off: "none", xhigh: "xhigh", max: "max",
 };
-// MiMo accepts minimal and xhigh as aliases for low and max respectively.
-const MIMO_THINKING_LEVEL_MAP                                         = {
-	off: "none", minimal: "low", xhigh: "max", max: "max",
+// GLM 5.4 accepts only low, high and max; NaN applies minimal as low, medium as high and xhigh as max.
+const GLM54_THINKING_LEVEL_MAP                                         = {
+	off: null, minimal: "low", medium: "high", xhigh: "max", max: "max",
 };
-// GLM 5.4 always reasons: none and minimal are applied as low, medium as high, xhigh as max.
-const GLM_FORCED_REASONING_LEVEL_MAP                                         = {
-	off: "low", minimal: "low", medium: "high", xhigh: "max", max: "max",
+// MiMo and Claude accept minimal and xhigh as aliases for low and max respectively.
+const LOW_MAX_ALIAS_THINKING_LEVEL_MAP                                         = {
+	off: "none", minimal: "low", xhigh: "max", max: "max",
 };
 // GPT 6.1 Terra reasons by default but accepts none (the only way to use tools on
 // /chat/completions); minimal is applied as low and max as xhigh.
@@ -53,11 +55,6 @@ const GPT_TERRA_THINKING_LEVEL_MAP                                         = {
 // GPT 6.1 Sol and GPT 6 Astra always reason: none and minimal are applied as low, max as xhigh.
 const GPT_ALWAYS_REASONING_LEVEL_MAP                                         = {
 	off: "low", minimal: "low", xhigh: "xhigh", max: "xhigh",
-};
-// Claude 5.5 models accept none, low, medium, high and max; minimal is applied as low and
-// xhigh as max.
-const CLAUDE_THINKING_LEVEL_MAP                                         = {
-	off: "none", minimal: "low", xhigh: "max", max: "max",
 };
 
 /** The chat APIs NaN serves: openai-completions by default, openai-responses for the GPT 6.x models. */
@@ -91,7 +88,7 @@ const CHAT_MODELS                       = ([
 	},
 	{
 		id: "mimo-v2.6-flash", name: "MiMo V2.6 Flash", input: ["text", "image"], contextWindow: 1_000_000,
-		thinkingLevelMap: MIMO_THINKING_LEVEL_MAP,
+		thinkingLevelMap: LOW_MAX_ALIAS_THINKING_LEVEL_MAP,
 	},
 	{
 		id: "hy4-flash", name: "Hy4 Flash", input: ["text", "image"], contextWindow: 1_000_000,
@@ -134,19 +131,19 @@ const CHAT_MODELS                       = ([
 	// entries keep openai-completions, where NaN serves their tools.
 	{
 		id: "glm5.4", name: "GLM 5.4", input: ["text", "image"], contextWindow: 1_048_576,
-		thinkingLevelMap: GLM_FORCED_REASONING_LEVEL_MAP, maxTokens: 131_072,
+		thinkingLevelMap: GLM54_THINKING_LEVEL_MAP, maxTokens: 131_072,
 	},
 	{
 		id: "claude-haiku-5-5", name: "Claude Haiku 5.5", input: ["text", "image"], contextWindow: 1_000_000,
-		thinkingLevelMap: CLAUDE_THINKING_LEVEL_MAP, maxTokens: 128_000,
+		thinkingLevelMap: LOW_MAX_ALIAS_THINKING_LEVEL_MAP, maxTokens: 128_000,
 	},
 	{
 		id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", input: ["text", "image"], contextWindow: 1_000_000,
-		thinkingLevelMap: CLAUDE_THINKING_LEVEL_MAP, maxTokens: 128_000,
+		thinkingLevelMap: LOW_MAX_ALIAS_THINKING_LEVEL_MAP, maxTokens: 128_000,
 	},
 	{
 		id: "claude-opus-5-5", name: "Claude Opus 5.5", input: ["text", "image"], contextWindow: 1_000_000,
-		thinkingLevelMap: CLAUDE_THINKING_LEVEL_MAP, maxTokens: 128_000,
+		thinkingLevelMap: LOW_MAX_ALIAS_THINKING_LEVEL_MAP, maxTokens: 128_000,
 	},
 	{
 		id: "gpt-6.1-terra", name: "GPT 6.1 Terra", input: ["text", "image"], contextWindow: 1_050_000,

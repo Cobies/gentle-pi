@@ -30,7 +30,7 @@ import { JOB_GLYPH, JOB_NOTICE_TYPE, jobDetails, jobNoticeText, monitorEventsTex
 import { createMonitorController, mergeMonitorBatches, type MonitorNotice } from "../lib/background-monitor.ts";
 import { DESKTOP_JOBS_SERVICE_CHANNEL, DESKTOP_JOBS_SERVICE_SCHEMA, projectDesktopJob, projectDesktopJobOutput, selectDesktopJobs, type DesktopJobsCancelOutcome, type DesktopJobsOutputOutcome, type DesktopJobsOwnerRead, type DesktopJobsService } from "../lib/desktop-rpc-jobs.ts";
 import { DESKTOP_AGENTS_SERVICE_CHANNEL, DESKTOP_AGENTS_SERVICE_SCHEMA, accumulateTaskUsage, projectDesktopAgent, projectDesktopAgentThread, selectDesktopAgents, type DesktopAgentsCancelOutcome, type DesktopAgentsOwnerRead, type DesktopAgentsService, type DesktopAgentsThreadOutcome } from "../lib/desktop-rpc-agents.ts";
-import { JobsView } from "../lib/jobs-view.ts";
+import type { JobsView } from "../lib/jobs-view.ts";
 import { JOBS_FINISHED_TTL_MS } from "../lib/jobs-widget.ts";
 import { JOBS_SIDEBAR_EVENT, JOBS_STATUS_KEY } from "../lib/jobs-sidebar-state.ts";
 import { Text, truncateToWidth, type Component, type TUI } from "@earendil-works/pi-tui";
@@ -59,7 +59,7 @@ import { historyDir, loadHistory, loadStoredTask, pruneHistory, saveTask, type S
 import { buildActivityDigest, DIGEST_LIMITS } from "../lib/agents-activity-digest.ts";
 import { parseSpecialization, SPECIALIZATION_DOMAINS, SPECIALIZATION_LIMITS, type Specialization } from "../lib/agents-specialization.ts";
 import { sessionToMarkdown } from "../lib/agents-transcript.ts";
-import { AgentsView } from "../lib/agents-view.ts";
+import type { AgentsView } from "../lib/agents-view.ts";
 import { withOverlayRepaint } from "../lib/overlay-repaint.ts";
 import { PresencePublisher, sanitizeDisplayLabel, listPresence, sessionHash } from "../lib/orchestrator-presence.ts";
 import { incomingMessageCard, outgoingMessageCall, outgoingMessageResult, type OrchestratorMessageDetails } from "../lib/orchestrator-message-card.ts";
@@ -883,6 +883,7 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 	// session instead of flooding the UI. Reset on every `session_start`.
 	let notifiedRpcActivityErrors: Set<string> | undefined;
 	const overlays = new Set<AgentsView>();
+	let agentsView: typeof import("../lib/agents-view.ts") | undefined;
 	const startPresence = (manager: ExtensionContext["sessionManager"]) => {
 		scopeCache.clear();
 		const sessionId = manager.getSessionId() ?? "";
@@ -2462,6 +2463,8 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 			ctx.ui.notify("The agents overlay requires TUI mode.", "warning");
 			return;
 		}
+		if (shuttingDown || !agentsView) return;
+		const { AgentsView } = agentsView;
 		let view: AgentsView | undefined;
 		let overlayHost: { requestRender(force?: boolean): void; stop(): void; start(): void } | undefined;
 		const chosen = await ctx.ui.custom<TaskRecord | null>(
@@ -3695,6 +3698,9 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 				ctx.ui.notify("The jobs overlay requires TUI mode.", "warning");
 				return;
 			}
+			const sessionId = activeSessionId();
+			const { JobsView } = await import("../lib/jobs-view.ts");
+			if (shuttingDown || sessionId !== activeSessionId()) return;
 			let view: JobsView | undefined;
 			await ctx.ui.custom<null>((tui, theme, _keybindings, done) => {
 				const close = withOverlayRepaint(tui, done);
@@ -3766,7 +3772,12 @@ export default function gentleAgents(pi: ExtensionAPI, env: NodeJS.ProcessEnv = 
 		// Job notices remain owner-scoped and survive until their session resumes.
 		resetParentDelivery(ctx);
 		presence?.dispose();
-		registryFor(ctx);
+		const registry = registryFor(ctx);
+		// Row clicks open synchronously, so load the view before exposing the TUI widget.
+		if (ctx.hasUI && ctx.mode === "tui" && !agentsView) {
+			agentsView = await import("../lib/agents-view.ts");
+			if (shuttingDown || worktrees !== registry) return;
+		}
 		showWidget(ctx);
 		emitHerdrTasks(activeSessionId());
 		if (activeSessionId()) emitHerdrJobs(activeSessionId()!);

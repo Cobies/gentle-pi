@@ -274,8 +274,8 @@ async function chatPayload(model: ReturnType<ReturnType<typeof createNativeProvi
 // Learning how Pi's thinking map rewrites a level on the completions wire. Anything an
 // entry does not name passes through unchanged, and `off` without an entry is sent as `none`.
 const WIRE_LEVEL_ALIASES: Record<string, Partial<Record<Effort, string>>> = {
-	// GLM 5.4 always reasons: none and minimal apply as low, medium as high, xhigh as max.
-	"glm5.4": { off: "low", minimal: "low", medium: "high", xhigh: "max", max: "max" },
+	// GLM 5.4 always reasons over low/high/max only: minimal and medium round up to the nearest accepted level.
+	"glm5.4": { minimal: "low", medium: "high", xhigh: "max", max: "max" },
 	"mimo-v2.6-flash": { off: "none", minimal: "low", xhigh: "max", max: "max" },
 	// Claude 5.5 accepts none through max; minimal applies as low and xhigh as max.
 	"claude-haiku-5-5": { off: "none", minimal: "low", xhigh: "max", max: "max" },
@@ -288,8 +288,8 @@ for (const id of COMPLETIONS_CHAT_IDS) {
 	test(`${id} exposes and serializes NaN's accepted reasoning efforts`, async () => {
 		const model = createNativeProvider().getModels().find((candidate) => candidate.id === id);
 		assert.ok(model);
-		// GLM 5.3 always reasons, so `off` is hidden and clamps to the lowest offered level.
-		const alwaysReasons = id === "glm5.3" || id === "glm5.3-flash";
+		// GLM 5.3 and GLM 5.4 always reason, so `off` is hidden and clamps to the lowest offered level.
+		const alwaysReasons = id === "glm5.3" || id === "glm5.3-flash" || id === "glm5.4";
 		const supported = alwaysReasons ? ALL_EFFORTS.slice(1) : [...ALL_EFFORTS];
 		assert.deepEqual(getSupportedThinkingLevels(model), supported);
 		if (alwaysReasons) assert.equal(clampThinkingLevel(model, "off"), "minimal");
@@ -642,17 +642,18 @@ test("NaN effort levels per model follow the reasoning contract", () => {
 		"glm5.3": glm, "glm5.3-flash": glm,
 		"deepseek-v4-flash": full, "qwen3.8-flash": full, "mimo-v2.6-flash": full, "hy4-flash": full,
 		"kimi-k3.1-pro": full, "qwen3.8-max": full, "qwen4-max": full, "deepseek-v4-pro": full, hy4: full,
-		"qwen4-35b-a3b": full, gemma4: full, "qwen3.6": full,
+		"qwen4-35b-a3b": full, gemma4: full, "qwen3.6": full, "glm5.4": glm,
 		// External-provider models published with the catalog refresh.
-		"glm5.4": full, "claude-haiku-5-5": full, "claude-sonnet-5-5": full, "claude-opus-5-5": full,
+		"claude-haiku-5-5": full, "claude-sonnet-5-5": full, "claude-opus-5-5": full,
 		"gpt-6.1-terra": full, "gpt-6.1-sol": full, "gpt-6-astra": full,
 	});
-	const mimo = models.find((model) => model.id === "mimo-v2.6-flash");
-	assert.deepEqual(mimo?.thinkingLevelMap, { off: "none", minimal: "low", xhigh: "max", max: "max" });
-	const glm54 = models.find((model) => model.id === "glm5.4");
-	assert.deepEqual(glm54?.thinkingLevelMap, { off: "low", minimal: "low", medium: "high", xhigh: "max", max: "max" });
-	const claude = models.find((model) => model.id === "claude-opus-5-5");
-	assert.deepEqual(claude?.thinkingLevelMap, { off: "none", minimal: "low", xhigh: "max", max: "max" });
+	const aliased = { off: "none", minimal: "low", xhigh: "max", max: "max" };
+	for (const id of ["mimo-v2.6-flash", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]) {
+		assert.deepEqual(models.find((model) => model.id === id)?.thinkingLevelMap, aliased, id);
+	}
+	// GLM 5.4 always reasons over low/high/max only: minimal and medium round up to the nearest accepted level.
+	assert.deepEqual(models.find((model) => model.id === "glm5.4")?.thinkingLevelMap,
+		{ off: null, minimal: "low", medium: "high", xhigh: "max", max: "max" });
 	const terra = models.find((model) => model.id === "gpt-6.1-terra");
 	assert.deepEqual(terra?.thinkingLevelMap, { off: "none", minimal: "low", xhigh: "xhigh", max: "xhigh" });
 	const sol = models.find((model) => model.id === "gpt-6.1-sol");
