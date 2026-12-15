@@ -216,7 +216,9 @@ test("capture forwards the lens's user-owned selection and thinking level to the
 	await runCapture(cwd, native, "selection-lineage");
 	assert.equal(relayed.length, 1);
 	assert.equal(relayed[0]!.selection, "minimax/MiniMax-M3", "the lens's routing entry must name the completion's selection");
-	assert.equal(relayed[0]!.thinking, "high");
+	// The routing entry's effort is capped at medium (reviewer thinking ceiling): a
+	// model that spends its whole output ceiling thinking never emits a verdict.
+	assert.equal(relayed[0]!.thinking, "medium");
 	assert.equal(relayed[0]!.routingKey, "review-reliability");
 });
 

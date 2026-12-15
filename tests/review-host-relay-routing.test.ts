@@ -1320,7 +1320,10 @@ test("a configured review-refuter routing entry still wins over Pi's persisted d
 
 	assert.equal(relayed.length, 1);
 	assert.equal(relayed[0]!.selection, "global/refuter-model");
-	assert.equal(relayed[0]!.thinking, "high");
+	// The routing entry wins on the model; Pi caps the reasoning effort it forwards
+	// so a reviewer model cannot spend the whole output ceiling thinking (see the
+	// reviewer thinking ceiling in extensions/gentle-ai.ts).
+	assert.equal(relayed[0]!.thinking, "medium");
 });
 
 test("a lens slot with no routing entry never borrows Pi's persisted default model", async (t) => {
@@ -1485,7 +1488,7 @@ test("a startup record's orchestrator feeds the provider review roles while laun
 
 	await __testing.executeReviewCaptureOperation({ lineageId, collectBinding: JSON.stringify(hostMediatedRefuterCollectInput(lineageId)), reviewerRunAcknowledged: true }, cwd, harness.native, undefined, undefined, undefined, false, undefined, sessionId, undefined, manager);
 
-	assert.deepEqual([relayed[0]!.routingKey, relayed[0]!.selection, relayed[0]!.thinking], ["review-refuter", "team/orchestrator", "high"]);
+	assert.deepEqual([relayed[0]!.routingKey, relayed[0]!.selection, relayed[0]!.thinking], ["review-refuter", "team/orchestrator", "medium"]);
 	const routing = __testing.readReviewerModelConfig(cwd, sessionId);
 	assert.equal(__testing.reviewHostRelaySelection("review-validator", routing).selection, "team/orchestrator");
 	assert.equal(__testing.reviewHostRelaySelection("risk", routing).selection, "team/risk-model");
@@ -1523,7 +1526,7 @@ test("without a binding or pin the reviewer reads the global effective routing t
 	assert.deepEqual(reviewer, __testing.readEffectiveModelConfig(cwd), "what the panel shows is what the reviewer reads");
 	assert.deepEqual(reviewer["review-risk"], { model: "agenthome/risk-model", thinking: "high" });
 	assert.equal(result.status, "captured");
-	assert.deepEqual([relayed[0]!.routingKey, relayed[0]!.selection, relayed[0]!.thinking], ["review-risk", "agenthome/risk-model", "high"]);
+	assert.deepEqual([relayed[0]!.routingKey, relayed[0]!.selection, relayed[0]!.thinking], ["review-risk", "agenthome/risk-model", "medium"]);
 });
 
 test("an explicit session binding that omits a lens still refuses, naming the binding as its source", async (t) => {

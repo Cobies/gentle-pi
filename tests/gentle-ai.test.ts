@@ -4294,7 +4294,7 @@ test("A3 provider review roles keep the explicit session binding ahead of the fr
 	freezeSessionProfileAtOwnStart({ sessionId: "bound-session", cwd: fixture.root, configHome: fixture.configHome });
 	bindSessionProfile("bound-session", "sol", { orchestrator: { model: "openai/sol", thinking: "high" }, "review-validator": { model: "openai/validator" } });
 	const routing = __testing.readReviewerModelConfig(fixture.root, "bound-session");
-	assert.deepEqual(__testing.reviewHostRelaySelection("review-refuter", routing), { selection: "openai/sol", thinking: "high", routingKey: "review-refuter" });
+	assert.deepEqual(__testing.reviewHostRelaySelection("review-refuter", routing), { selection: "openai/sol", thinking: "medium", routingKey: "review-refuter" }, "the inherited effort is capped for review roles");
 	assert.equal(__testing.reviewHostRelaySelection("review-validator", routing).selection, "openai/validator");
 	assert.deepEqual(__testing.reviewHostRelaySelection("risk", routing), { routingKey: "review-risk" }, "lens roles stay fail-closed");
 	assert.equal(__testing.reviewHostRelaySelection("review-refuter", {}).selection, "nan/flash", "without a session orchestrator the persisted default still applies");
@@ -4409,8 +4409,29 @@ test("A3 frozen orchestrator never fills an unconfigured lens model", (t) => {
 	writeSettings({ defaultProvider: "nan", defaultModel: "flash" });
 	freezeSessionProfileAtOwnStart({ sessionId: "lens-session", cwd: fixture.root, configHome: fixture.configHome });
 	const routing = __testing.readReviewerModelConfig(fixture.root, "lens-session");
-	assert.deepEqual(__testing.reviewHostRelaySelection("risk", routing), { thinking: "high", routingKey: "review-risk" });
+	assert.deepEqual(__testing.reviewHostRelaySelection("risk", routing), { thinking: "medium", routingKey: "review-risk" }, "a configured effort above the ceiling is capped");
 	assert.deepEqual(__testing.reviewHostRelaySelection("reliability", routing), { routingKey: "review-reliability" });
+});
+
+test("reviewer thinking is capped at medium so a lens can emit a verdict", () => {
+	// Measured, live: nan/deepseek-v4-flash at thinking high or max spends 40k-54k
+	// output tokens on reasoning and stops with 0 text (stopReason: length,
+	// reviewer-empty-output / reasoning-exhausted-output-budget). The lens verdict
+	// never arrives and the lineage stays in `reviewing`. Routing still picks the
+	// model; Pi bounds the reasoning effort it forwards to a review role.
+	for (const configured of ["high", "xhigh", "max"] as const) {
+		assert.deepEqual(
+			__testing.reviewHostRelaySelection("risk", { "review-risk": { model: "nan/deepseek-v4-flash", thinking: configured } }),
+			{ selection: "nan/deepseek-v4-flash", thinking: "medium", routingKey: "review-risk" },
+			`${configured} must be capped`,
+		);
+	}
+	// Below the ceiling stays as configured, and an unset effort stays unset.
+	assert.deepEqual(__testing.reviewHostRelaySelection("risk", { "review-risk": { model: "m", thinking: "low" } }), { selection: "m", thinking: "low", routingKey: "review-risk" });
+	assert.deepEqual(__testing.reviewHostRelaySelection("risk", { "review-risk": { model: "m", thinking: "medium" } }), { selection: "m", thinking: "medium", routingKey: "review-risk" });
+	assert.deepEqual(__testing.reviewHostRelaySelection("risk", { "review-risk": { model: "m" } }), { selection: "m", routingKey: "review-risk" });
+	// An effort inherited from the orchestrator fallback (provider review roles) is capped too.
+	assert.deepEqual(__testing.reviewHostRelaySelection("review-refuter", { orchestrator: { model: "m", thinking: "max" } }), { selection: "m", thinking: "medium", routingKey: "review-refuter" });
 });
 
 test("A3 provider review roles still skip the orchestrator fallback for a repository pin", (t) => {

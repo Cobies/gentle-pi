@@ -13794,8 +13794,9 @@ function createGentleAiExtensionForTesting(
 		return undefined;
 	}
 
-	// skill-curation-on-close S1/S5: the Engram close (`mem_session_end` /
-	// `mem_session_summary`) is the trigger, observed here instead of in the
+	// skill-curation-on-close S1/S5: the Engram close is `mem_session_end` and only
+	// that (`mem_session_summary` writes an observation and leaves the session row
+	// open, so it is never a close). Observed here instead of in the
 	// synchronous `session_shutdown` handler, which stays untouched. One visible
 	// message per session, primary only, and a failure here never breaks the
 	// memory tool: this block never returns a `block` reason and never throws.

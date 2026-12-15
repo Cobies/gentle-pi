@@ -25,7 +25,7 @@ The completion does not parse bindings, select work, rebuild prompts, inspect re
 
 There is no model flag, no extension allowlist, and no ambient default model: the in-process completion resolves entirely through the caller-supplied model registry (`ctx.modelRegistry`), and a missing registry or an unconfigured lens is refused typed as `reviewer-config-invalid` before materialize ever runs, never a mid-review transport failure.
 
-- **Lens model and thinking level** — the capture path reads the lens's entry from the agent model routing config (`review-risk`, `review-resilience`, `review-readability`, `review-reliability`) and forwards its `model` and `thinking` fields verbatim to the completion. A routing entry with no configured model is refused typed, naming the routing key — the completion never falls back to another provider or an ambient default.
+- **Lens model and thinking level** — the capture path reads the lens's entry from the agent model routing config (`review-risk`, `review-resilience`, `review-readability`, `review-reliability`) and forwards its `model` and `thinking` to the completion. The model is forwarded verbatim; the `thinking` effort is capped at `medium`, because a reviewer model whose reasoning consumes its whole output ceiling never emits a verdict (`reviewer-empty-output` / `reasoning-exhausted-output-budget`, measured at `high` and `max`: 40k–54k reasoning tokens, 0 text, `stopReason: length`), and that failure is deterministic per lens, so the lineage stays in `reviewing`. An effort at or below the ceiling is forwarded unchanged. A routing entry with no configured model is refused typed, naming the routing key — the completion never falls back to another provider or an ambient default.
 
 A typed reviewer refusal fails closed. The coordinator reports the refusal — including the completion's evidence — without an agentless lifecycle fallback, local retry policy, synthetic result, or alternate approval path.
 
@@ -43,7 +43,7 @@ Package static assets intentionally omit lifecycle instructions, candidate routi
 
 - Keep the completion frozen: raw prompt bytes in as one user message, the completion's text or a typed, evidenced error out.
 - Preserve Go-issued materialize and submission tokens exactly; they are the only authority-bearing inputs the host may execute.
-- Keep the reviewer completion selection user-owned: it never invents a model or falls back to another provider or an ambient default; it only forwards the validated caller-owned selection and thinking level, or refuses typed.
+- Keep the reviewer completion selection user-owned: it never invents a model or falls back to another provider or an ambient default; it forwards the validated caller-owned selection and the capped thinking effort, or refuses typed.
 - Treat a reviewer refusal as unavailable evidence, never as an approval, completion, or permission to substitute a local workflow.
 - Keep command safety and user interaction in the host, without interpreting provider authority state.
 - Keep durable review state, admissions, correction accounting, and approvals in Gentle AI. Keep delivery decisions in ordinary repository policy.
