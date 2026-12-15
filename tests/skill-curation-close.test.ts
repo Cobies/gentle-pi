@@ -263,7 +263,7 @@ test("PRESERVE: a repository-relative surface is still admitted with the option 
 // ---------------------------------------------------------------------------
 
 test("the nudge fires only for the Engram close tools, never for a child, never twice", () => {
-	assert.deepEqual([...SKILL_CURATION_CLOSE_TOOLS], ["mem_session_end", "mem_session_summary"]);
+	assert.deepEqual([...SKILL_CURATION_CLOSE_TOOLS], ["mem_session_end"]);
 	for (const toolName of SKILL_CURATION_CLOSE_TOOLS) {
 		assert.equal(shouldNudgeSkillCuration({ toolName, isChild: false, alreadyNudged: false }), true, `${toolName} closes the session`);
 		assert.equal(shouldNudgeSkillCuration({ toolName, isChild: true, alreadyNudged: false }), false, `${toolName} in a child must stay silent`);
@@ -274,19 +274,32 @@ test("the nudge fires only for the Engram close tools, never for a child, never 
 	}
 });
 
+// S1 (revised): the Engram session is ended by `mem_session_end` only. A summary
+// writes a `session_summary` observation and leaves the session row open, so it
+// must never read as a close — the model used to say "closed" after it.
+test("mem_session_summary is not a close, bare or MCP-qualified", () => {
+	for (const toolName of ["mem_session_summary", "mcp__engram__mem_session_summary", "mcp__another-server__mem_session_summary"]) {
+		assert.equal(memoryCloseToolName(toolName), undefined, `${toolName} must not resolve to a close`);
+		assert.equal(shouldNudgeSkillCuration({ toolName, isChild: false, alreadyNudged: false }), false, `${toolName} is not a close`);
+	}
+	assert.equal(memoryCloseToolName("mem_session_end"), "mem_session_end");
+	assert.equal(memoryCloseToolName("mcp__engram__mem_session_end"), "mem_session_end");
+});
+
 // Pi reports a memory tool under its bare name, and — through an MCP server — as
 // `mcp__<server>__<tool>`. Both close the session; a lookalike leaf never does, and
 // the qualification cannot smuggle in a non-close tool from the same server.
 test("an MCP-qualified close tool nudges, and no lookalike name does", () => {
 	for (const toolName of [
 		"mcp__engram__mem_session_end",
-		"mcp__engram__mem_session_summary",
 		"mcp__another-server__mem_session_end",
 	]) assert.equal(shouldNudgeSkillCuration({ toolName, isChild: false, alreadyNudged: false }), true, `${toolName} closes the session`);
 
 	for (const toolName of [
 		// A qualified non-close tool from the very server the trigger names.
 		"mcp__engram__mem_save", "mcp__engram__mem_search", "mcp__engram__mem_context",
+		// The summary is the classic false close: an observation, never an end.
+		"mem_session_summary", "mcp__engram__mem_session_summary",
 		// Close-tool lookalikes: a suffix, a prefix, and a leaf suffix.
 		"mem_session_end_v2", "not_mem_session_end", "mem_session_endings",
 		// Malformed qualifications that never resolve to a real leaf.
@@ -379,7 +392,10 @@ test("a second close in the same session is silent", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "skill-curation-cwd-"));
 	scratchRoots.push(cwd);
 	const ctx = sessionContext(cwd, "one-session");
-	for (const toolName of ["mem_session_summary", "mem_session_end", "mem_session_end"]) {
+	// A summary is silent and must not spend the once-per-session claim: the end after it still nudges.
+	try { await toolCall({ toolName: "mem_session_summary", input: {} }, ctx); } catch { /* Advisory only. */ }
+	assert.equal(sent.length, 0, "a summary never nudges");
+	for (const toolName of ["mem_session_end", "mem_session_end"]) {
 		try { await toolCall({ toolName, input: {} }, ctx); } catch { /* Advisory only. */ }
 	}
 	assert.equal(sent.length, 1, "one nudge per session, whatever close tool follows it");

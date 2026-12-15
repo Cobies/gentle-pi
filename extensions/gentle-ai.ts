@@ -10177,6 +10177,26 @@ function reviewHostRelayFailureReport(error: ReviewHostRelayError): Record<strin
 // gentle-shell#2163: a caller that knows where the snapshot came from passes
 // it, so the relay's refusal names the routing source and whether the entry
 // is missing or only lacks a model.
+//
+// The reasoning effort Pi forwards to a review role is capped (below) so a lens
+// can emit a verdict at all. Measured live: nan/deepseek-v4-flash at `high` or
+// `max` spends 40k-54k output tokens on reasoning and the provider stops it with
+// 0 text (stopReason: length, reviewer-empty-output /
+// reasoning-exhausted-output-budget); the gate is deterministic per lens and
+// retrying it is pointless, so the lineage stays in `reviewing` forever. Routing
+// still picks the model; the effort is bounded, and a value at or below the
+// ceiling is forwarded unchanged.
+const REVIEWER_THINKING_CEILING = "medium" as const;
+
+function cappedReviewerThinking(thinking: string | undefined): string | undefined {
+	if (thinking === undefined) return undefined;
+	const index = (THINKING_LEVELS as readonly string[]).indexOf(thinking);
+	const ceiling = (THINKING_LEVELS as readonly string[]).indexOf(REVIEWER_THINKING_CEILING);
+	// An unknown label stays verbatim: the relay validates it and refuses it typed.
+	if (index === -1 || index <= ceiling) return thinking;
+	return REVIEWER_THINKING_CEILING;
+}
+
 function reviewHostRelaySelection(lens: string | undefined, config: AgentModelConfig, source?: string): { selection?: string; thinking?: string; tier?: AgentRoutingEntry["tier"]; routingKey: string; routingSource?: string; routingEntryMissing?: boolean } {
 	const routingKey = lens === undefined || lens.length === 0 ? "review capture" : lens.startsWith("review-") ? lens : `review-${lens}`;
 	const entry = config[routingKey];
@@ -10210,7 +10230,7 @@ function reviewHostRelaySelection(lens: string | undefined, config: AgentModelCo
 	}
 	return {
 		...(model === undefined ? {} : { selection: model }),
-		...(thinking === undefined ? {} : { thinking }),
+		...(thinking === undefined ? {} : { thinking: cappedReviewerThinking(thinking) }),
 		...(entry?.tier === undefined ? {} : { tier: entry.tier }),
 		routingKey,
 		...(routingSource === undefined ? {} : { routingSource, routingEntryMissing: typeof entry !== "object" || entry === null }),

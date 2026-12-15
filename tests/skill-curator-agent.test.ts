@@ -132,6 +132,9 @@ test("the curation addon carries the close procedure, the skills home, and the r
 		"## Allowed edit surfaces",
 		".atl/skills",
 		".atl/skill-registry.md",
+		// S1 (revised): the close is mem_session_end only, never the summary.
+		"mem_session_end",
+		"`mem_session_summary` is not a close",
 	]) assert.ok(addon.includes(clause), `${CURATION_ADDON} must carry: ${clause}`);
 });
 

@@ -6,7 +6,7 @@ Lazy addon: the close procedure that leaves project-specific skills behind, inde
 
 Two moments, and the first one is the default:
 
-- **The Engram close.** A close is `mem_session_end` or `mem_session_summary`. Gentle AI observes that tool call in the primary session and answers it with one visible nudge naming the resolved skills root, so the curation step arrives with the session's close instead of being remembered. It fires once per session, never in a child session, and never blocks the memory tool.
+- **The Engram close.** A close is `mem_session_end`, and only that: `mem_session_summary` is not a close — it only writes a `session_summary` observation and leaves the Engram session row open, so it never triggers the curation and never means "the session is closed". When the human asks to close, call `mem_session_end` with the current host session id. Gentle AI observes that tool call in the primary session and answers it with one visible nudge naming the resolved skills root, so the curation step arrives with the session's close instead of being remembered. It fires once per session, never in a child session, and never blocks the memory tool.
 - **A close that established durable domain knowledge** before then: a thesis, its argument structure and its citation contract; a regulatory or standards corpus and how this project cites it; a codebase's API contract, invariants, or data model a caller depends on; a domain workflow with real decision gates (units, rounding, retention, review authority).
 
 Not for routine fixes, formatting, dependency bumps, or any close whose knowledge is already in the diff, the tests, or an existing skill.

@@ -13,8 +13,13 @@ import { isAbsolute, join, parse, relative, resolve } from "node:path";
 export const SKILL_CURATION_ROOT_ENV = "GENTLE_PI_SKILL_CURATION_ROOT";
 /** `<configHome>/skill-curation.json`, second precedence: `{ "skillsRoot": "<absolute>" }`. */
 export const SKILL_CURATION_CONFIG_FILE = "skill-curation.json";
-/** The Engram tools whose call closes the session: the one trigger (S1). */
-export const SKILL_CURATION_CLOSE_TOOLS: readonly string[] = ["mem_session_end", "mem_session_summary"];
+/**
+ * The Engram tool whose call closes the session: the one trigger (S1).
+ * `mem_session_summary` is deliberately absent: it only writes a `session_summary`
+ * observation and leaves the Engram session row open, so treating it as a close read
+ * as "closed" while the session was still ended_at NULL (discovery obs #7975).
+ */
+export const SKILL_CURATION_CLOSE_TOOLS: readonly string[] = ["mem_session_end"];
 /** The separator Pi uses between an MCP server id and its tool name. */
 const MCP_TOOL_SEPARATOR = "__";
 /** The prefix that marks a tool name as MCP-qualified. */
@@ -259,7 +264,7 @@ export function skillCurationNudgeText(input: { readonly root: string; readonly 
 	const root = input.root;
 	const skills = shownSkills(input.existingSkills ?? []);
 	const existing = skills.line === "" ? "none yet" : `${skills.line}${skills.more > 0 ? ` (+${skills.more} more)` : ""}`;
-	const compose = (skills: string): string => `Skill curation is due: this session is closing.
+	const compose = (skills: string): string => `Skill curation is due: this session is closing.\n\nThe close is \`mem_session_end\`: \`mem_session_summary\` only writes an observation and leaves the Engram session open.
 
 Resolved skills root: ${root}
 Skills already there: ${skills}
