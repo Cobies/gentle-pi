@@ -24,7 +24,9 @@ const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 // Decimal bounds conservatively interpret the documented 1M/262K/131K/393K/64K labels.
 // Pi models text/image inputs only; documented audio/video inputs are not advertised.
 // Pi sends max_completion_tokens (DeepSeek Flash: max_tokens); NaN treats both as a total
-// reasoning-plus-answer budget. DeepSeek Flash uses its exact published 393,216 budget and
+// reasoning-plus-answer budget. NaN serves the `deepseek-v4-flash` id as DeepSeek V4.1 Flash
+// (1214 version), so the label follows the model and the id stays NaN's alias.
+// DeepSeek V4.1 Flash uses its exact published 393,216 budget and
 // GLM 5.3 Flash and GLM 5.4 their exact published 131,072 (NaN lowers anything above);
 // Qwen 3.8 Flash retains 131,000 and Gemma 4, Qwen 3.6 and Qwen 4 35B A3B retain 65,536. The larger models publish Max answer caps (Kimi K3.1
 // Pro 1M, Qwen 3.8 Max and Qwen 4 Max 131K, DeepSeek V4 Pro 393K, Claude 128,000, Hy4 and
@@ -73,7 +75,7 @@ const CHAT_MODELS                       = ([
 		thinkingLevelMap: GLM_THINKING_LEVEL_MAP,
 	},
 	{
-		id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", input: ["text", "image"], contextWindow: 1_000_000,
+		id: "deepseek-v4-flash", name: "DeepSeek V4.1 Flash", input: ["text", "image"], contextWindow: 1_000_000,
 		thinkingLevelMap: EXTENDED_THINKING_LEVEL_MAP, maxTokens: 393_216,
 		// Preserve the established field; NaN accepts both fields as a shared reasoning/answer budget.
 		compat: { maxTokensField: "max_tokens" },

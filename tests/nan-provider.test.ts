@@ -213,6 +213,16 @@ test("initial catalog contains all twenty-one documented chat models with config
 	assert.deepEqual(model?.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 });
 
+test("NaN's deepseek-v4-flash id labels the served DeepSeek V4.1 Flash", async () => {
+	const offline = createNanProviderConfig().models.find((model) => model.id === "deepseek-v4-flash");
+	assert.equal(offline?.name, "DeepSeek V4.1 Flash");
+	const refreshed = await createNanProviderConfig({ fetchImpl: async () => jsonResponse({ data: [{ id: "deepseek-v4-flash" }] }) })
+		.refreshModels(refreshContext({ type: "api_key", key: "synthetic-key" }));
+	const live = refreshed.find((model) => model.id === "deepseek-v4-flash");
+	assert.equal(live?.id, "deepseek-v4-flash");
+	assert.equal(live?.name, "DeepSeek V4.1 Flash");
+});
+
 test("DeepSeek Flash keeps max_tokens as its configured output field", async () => {
 	const models = createNativeProvider().getModels();
 	const model = models.find((model) => model.id === "deepseek-v4-flash")!;
