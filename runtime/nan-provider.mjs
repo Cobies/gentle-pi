@@ -27,7 +27,8 @@ const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 // reasoning-plus-answer budget. NaN serves the `deepseek-v4-flash` id as DeepSeek V4.1 Flash
 // (1214 version), so the label follows the model and the id stays NaN's alias.
 // DeepSeek V4.1 Flash uses its exact published 393,216 budget and
-// GLM 5.3 Flash and GLM 5.4 their exact published 131,072 (NaN lowers anything above);
+// GLM 5.3 Flash and GLM 5.4 their exact published 131,072 (NaN lowers anything above),
+// but GLM 5.4 requests omit the field: NaN rejects it there with HTTP 400 (#3925);
 // Qwen 3.8 Flash retains 131,000 and Gemma 4, Qwen 3.6 and Qwen 4 35B A3B retain 65,536. The larger models publish Max answer caps (Kimi K3.1
 // Pro 1M, Qwen 3.8 Max and Qwen 4 Max 131K, DeepSeek V4 Pro 393K, Claude 128,000, Hy4 and
 // Hy4 Flash 64K); glm5.3 publishes no maximum, keeps 32,768, and is text-only (no image input).
@@ -378,10 +379,30 @@ export function createNanProviderConfig(options                     = {})       
 		})),
 		refreshModels: (context) => config.refreshModels(context),
 		stream: (model, context, streamOptions) =>
-			streams(model.api).stream(model, context, requestOptionsFor(model.api, streamOptions)),
+			streams(model.api).stream(model, context, requestOptionsFor(model.api, withoutRejectedOutputLimit(model, streamOptions))),
 		streamSimple: (model, context, streamOptions) =>
-			streams(model.api).streamSimple(model, context, requestOptionsFor(model.api, streamOptions)),
+			streams(model.api).streamSimple(model, context, requestOptionsFor(model.api, withoutRejectedOutputLimit(model, streamOptions))),
 	};
+}
+
+/** NaN answers HTTP 400 when a GLM 5.4 request carries either output limit field (#3925). */
+function withoutRejectedOutputLimit                                                                       (
+	model                , options               ,
+)                {
+	if (model.id !== "glm5.4") return options;
+	const callerHook = options?.onPayload;
+	return {
+		...options,
+		onPayload: async (payload         , hookModel       ) => {
+			const body = isRecord(payload) ? { ...payload } : payload;
+			if (isRecord(body)) {
+				delete body.max_completion_tokens;
+				delete body.max_tokens;
+			}
+			// Undefined means "unchanged" to Pi, which would resend the original capped payload.
+			return (callerHook ? await callerHook(body, hookModel) : undefined) ?? body;
+		},
+	}     ;
 }
 
 function createCatalogConfig(options                     = {})
