@@ -126,15 +126,15 @@ Subagent-facing English delegation and quote/UI exceptions: `orchestrator-delega
 
 ## Memory Contract
 
-With memory, the parent selects context; workers save validated facts when given a project. ODD task continuity and memory lifecycle: `orchestrator-memory.md`.
+With memory, the parent selects context; workers save validated facts when given a project. ODD task continuity, memory lifecycle: `orchestrator-memory.md`.
 
 ## Skill Registry Protocol
 
-The parent resolves skill paths once a session under `## Skills to load before work`; subagents read those `SKILL.md` files first (`paths-injected`) or flag missing paths; inline/fallbacks: `orchestrator-skills.md`. Close-time project curation: `orchestrator-curation.md`.
+The parent resolves skill paths once a session under `## Skills to load before work`; subagents read `SKILL.md` files first (`paths-injected`); inline/fallbacks: `orchestrator-skills.md`. Close: call `mem_session_end`, not `mem_session_summary` (`orchestrator-curation.md`).
 
 ## Intent-Driven Skill Discovery
 
-For skill-shaped requests, `<available_skills>` is a discovery aid only, never overriding a concrete ask. Discovery order and intent hints: `orchestrator-skills.md`.
+For skill-shaped requests, `<available_skills>` is a discovery aid, never overriding a concrete ask. Discovery order, intent hints: `orchestrator-skills.md`.
 
 ## Gentle AI RDD ownership
 
