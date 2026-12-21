@@ -66,7 +66,10 @@ test("rendered orchestrator core and selected declarations fit the byte budget",
 	// compactly (types, enum and the same bounds the parser enforces; no per-field prose);
 	// 16,859 -> 17,528 B, measured. The remaining 18 B of headroom became 0: the next always-on
 	// addition needs a trim or a fresh approved raise.
-	assert.ok(total <= 17528, `rendered core ${prompt} B + declarations ${declarationBytes} B = ${total} B`);
+	// sync upstream/main 09ae5d118 (user decision): upstream grew the always-on `subagent_run.mode`
+	// description with the background policy defaults (+59 B); measured 17,519 -> 17,578 B, which is
+	// 50 B over the previous limit. Approved raise 17,528 -> 17,578 B.
+	assert.ok(total <= 17578, `rendered core ${prompt} B + declarations ${declarationBytes} B = ${total} B`);
 });
 
 // Pi 1.4 does not export its pure system assembler from the package root.
