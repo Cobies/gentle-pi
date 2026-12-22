@@ -69,7 +69,10 @@ test("rendered orchestrator core and selected declarations fit the byte budget",
 	// sync upstream/main 09ae5d118 (user decision): upstream grew the always-on `subagent_run.mode`
 	// description with the background policy defaults (+59 B); measured 17,519 -> 17,578 B, which is
 	// 50 B over the previous limit. Approved raise 17,528 -> 17,578 B.
-	assert.ok(total <= 17578, `rendered core ${prompt} B + declarations ${declarationBytes} B = ${total} B`);
+	// sync upstream/main cfafdef49 (user decision): upstream added `allowed_edit_surfaces` to the
+	// subagent_run schema (+81 B raw, -74 B trimmed descriptions = +7 B net); measured 17,578 ->
+	// 17,585 B (upstream alone measures 16,850 B). Approved raise 17,578 -> 17,585 B.
+	assert.ok(total <= 17585, `rendered core ${prompt} B + declarations ${declarationBytes} B = ${total} B`);
 });
 
 // Pi 1.4 does not export its pure system assembler from the package root.
