@@ -146,7 +146,8 @@ const schemaDigests: Record<string, string> = {
 	// dynamic specialists: intentional structural change — adds the optional
 	// `specialization` object (closed domain enum plus its bounds). Omitting it
 	// keeps the launch and the child prompt byte-identical to before.
-	subagent_run: "223179986e142146b6eefe13edf06ab1fe6b774299c5170b786a9d1f8fae5dc1",
+	// #3848: validate advisory work at execution, not during Pi argument parsing.
+	subagent_run: "78154a3ce74c212d144cddc0db35b0d0fdf27b92bead3451d18bb4b191bda68c",
 };
 for (const tool of selected) {
 	test(`${tool.name} schema retains its non-description contract`, () => {
