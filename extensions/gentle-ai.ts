@@ -164,6 +164,7 @@ import { createSessionProfileIntegration, hasPendingSessionProfileSelection, rea
 import { publishSessionProfileOutcome, readSessionProfileAuthority, requireSessionProfileAuthority } from "../lib/session-profile-authority.ts";
 import { createSessionProfileStartupBind, isSessionProfileFamilyEntry, type SessionProfileStartupState } from "../lib/session-profile-persistence.ts";
 import type { SessionProfileAppendOutcome, SessionProfileAttachment } from "../lib/session-profile-append-controller.ts";
+import { isSessionOwnStart } from "../lib/session-own-start.ts";
 import { freezeSessionProfileAtOwnStart, presentsEditedSnapshot, profileFollowEnabled, readFrozenDefaultOrchestrator, readSessionProfileOwnStartup, resolveInheritedProfile, resolveSessionProfile, sessionProfileLabel, sessionProfileModelProfiles, sessionProfileRoutingAt, setFrozenDefaultOrchestrator } from "../lib/session-profile-freeze.ts";
 import {
 	applyOrchestratorSettings,
@@ -1640,10 +1641,10 @@ function renderOrchestratorPrompt(
 // gentle-pi#560 / gentle-ai#4056, #4057: Gentle AI stopped writing a
 // runtime-specific review execution contract into Pi's generated
 // APPEND_SYSTEM composition on 2026-08-01. This package now injects the
-// mirrored provider contract bundle's own `orchestration/pi.md` text
-// instead, read once from the package-local mirror
-// (contracts/review-provider-contract-mirror/) and cached as the fully
-// rendered fragment for the process lifetime. It is deliberately NOT folded
+// mirrored provider contract bundle's own `orchestration/pi.md` entry rule
+// instead, plus a pointer to the whole file (gentle-shell#2213), read once
+// from the package-local mirror (contracts/review-provider-contract-mirror/)
+// and cached as the rendered fragment for the process lifetime. It is deliberately NOT folded
 // into getOrchestratorPrompt/orchestratorPromptCache: that core prompt has its own byte budget (tests/orchestrator-budget.test.ts).
 const PROVIDER_CONTRACT_MIRROR_ROOT = join(PACKAGE_ROOT, "contracts", "review-provider-contract-mirror");
 const PROVIDER_CONTRACT_LOCK_FILE = "provider-contract.lock.json";
@@ -1653,7 +1654,7 @@ let reviewContractPromptFragmentCache: string | null | undefined;
 let reviewContractPromptMissingWarned = false;
 
 // Reads one mirrored bundle file after verifying its bytes against the lock's digest (gentle-ai R1/R3).
-function readVerifiedMirrorFile(mirrorRoot: string, bundlePath: string): { contractSemver: string; text: string } | null {
+function readVerifiedMirrorFile(mirrorRoot: string, bundlePath: string): { contractSemver: string; path: string; text: string } | null {
 	try {
 		const lockPath = join(mirrorRoot, PROVIDER_CONTRACT_LOCK_FILE);
 		const lock = JSON.parse(readFileSync(lockPath, "utf8")) as {
@@ -1667,7 +1668,7 @@ function readVerifiedMirrorFile(mirrorRoot: string, bundlePath: string): { contr
 		const rawBytes = readFileSync(filePath);
 		const actualSha256 = createHash("sha256").update(rawBytes).digest("hex");
 		if (!timingSafeEqual(Buffer.from(expectedSha256, "hex"), Buffer.from(actualSha256, "hex"))) return null;
-		return { contractSemver: lock.contract_semver, text: rawBytes.toString("utf8") };
+		return { contractSemver: lock.contract_semver, path: filePath, text: rawBytes.toString("utf8") };
 	} catch {
 		return null;
 	}
@@ -1676,10 +1677,27 @@ function readVerifiedMirrorFile(mirrorRoot: string, bundlePath: string): { contr
 // Verifies the mirrored orchestration/pi.md bytes against the lock's digest before injection (gentle-ai R1/R3).
 function readMirroredReviewContractFragment(mirrorRoot: string = PROVIDER_CONTRACT_MIRROR_ROOT): string | null {
 	const file = readVerifiedMirrorFile(mirrorRoot, `orchestration/${PI_MIRROR_RUNTIME}.md`);
-	if (file === null) return null;
-	const text = file.text.trim();
-	if (text.length === 0) return null;
-	return `## Gentle AI review execution contract (mirrored provider bundle ${file.contractSemver})\n\n${text}`;
+	const resident = file === null ? null : residentReviewContract(file.text);
+	if (file === null || resident === null) return null;
+	return `## Gentle AI review execution contract (mirrored provider bundle ${file.contractSemver})\n\n${resident}\n\n## Read the full review contract first\n\nOnly the entry rule is above. The whole contract (lens selection, lifecycle, consent, capture, correction and stop codes) is in \`${file.path}\`. Read that file in full before the first review operation (inspect, start, \`gentle_review_run\`, status, capture, acknowledge, recover, abandon), when resuming a review, and again after a compaction. If it cannot be read, start no review and ask the user to reinstall gentle-pi and restart the session.`;
+}
+
+// The verbatim part of the contract that stays in the prompt: title, preamble and the whole entry rule.
+// Null for any other layout, so the wrong part never stands in for it.
+function residentReviewContract(contract: string): string | null {
+	const [preamble, entryRule, ...rest] = contract.split(/\n(?=## )/);
+	if (!preamble!.startsWith("# ") || !/^## Entry rule\n\s*\S/.test(entryRule ?? "") || rest.length === 0) return null;
+	return `${preamble}\n${entryRule}`.trim();
+}
+
+const REVIEW_CONTRACT_UNAVAILABLE = "The Gentle AI review execution contract packaged with gentle-pi is missing, unreadable, fails digest verification, or has an unexpected layout, so no review can start. Reinstall gentle-pi and restart the session. A review already started can still be finished or released.";
+
+// The prompt only points at the contract, so a review that could not read it must not begin: refuse exactly
+// what the prompt refuses. Read on every call: the package can change after the session started. Judgment Day
+// START is not covered: it does not use this contract.
+function reviewContractRefusal(operation: ReviewControllerOperation): Record<string, unknown> | undefined {
+	if (readMirroredReviewContractFragment() !== null) return undefined;
+	return { operation, status: "blocked", outcome: "review-contract-unavailable", reason: REVIEW_CONTRACT_UNAVAILABLE, ...nativeStartPreAuthorityRejection() };
 }
 
 // gentle-ai R3: the harness ODD steps 1-7, the phase-reporting line, and the
@@ -1730,16 +1748,12 @@ function loadReviewContractPromptFragment(
 	ctx: Pick<ExtensionContext, "hasUI" | "ui">,
 	mirrorRoot: string = PROVIDER_CONTRACT_MIRROR_ROOT,
 ): string | null {
-	if (reviewContractPromptFragmentCache === undefined) {
-		reviewContractPromptFragmentCache = readMirroredReviewContractFragment(mirrorRoot);
-	}
+	// Only a good read is kept: START checks the file on every call, so a repaired package must also bring back the pointer.
+	reviewContractPromptFragmentCache ??= readMirroredReviewContractFragment(mirrorRoot);
 	if (reviewContractPromptFragmentCache === null && !reviewContractPromptMissingWarned) {
 		reviewContractPromptMissingWarned = true;
 		if (ctx.hasUI) {
-			ctx.ui.notify(
-				"Gentle AI review execution contract is unavailable: the mirrored provider bundle is missing, unreadable, or fails digest verification. Review preflight instructions will not be injected this session.",
-				"warning",
-			);
+			ctx.ui.notify(REVIEW_CONTRACT_UNAVAILABLE, "warning");
 		}
 	}
 	return reviewContractPromptFragmentCache;
@@ -8348,27 +8362,6 @@ async function handleProfilesClear(ctx: ExtensionContext): Promise<void> {
 }
 
 /**
- * Whether this `session_start` is the session's own start (gentle-shell#2742,
- * section 3). Pi has no new-session flag: "startup" also opens an existing
- * session file, and a reload or resume restarts a session that already began.
- * Before `session_start`, Pi records the model and thinking level of a session
- * without a conversation, a new one included, so an own start holds at most
- * that one pair. A profile record, any other entry, or an earlier pair means
- * the session started before, and its startup state stays unknown.
- */
-function isSessionOwnStart(event: { reason: string }, manager: ExtensionContext["sessionManager"]): boolean {
-	if (event.reason !== "startup" && event.reason !== "new") return false;
-	const seen = new Set<string>();
-	for (const entry of manager.getEntries()) {
-		// Pi can record the CLI session name before emitting session_start.
-		if (entry.type === "session_info") continue;
-		if ((entry.type !== "model_change" && entry.type !== "thinking_level_change") || seen.has(entry.type)) return false;
-		seen.add(entry.type);
-	}
-	return true;
-}
-
-/**
  * gentle-shell#1064 A3, decisions 1-3: the session's own start appends its
  * startup record through the ordinary append controller, so a failed append is
  * quarantined like any other record. It is the startup bind the freeze just
@@ -12475,6 +12468,9 @@ async function executeReviewControllerOperationImpl(
 			cleanupPendingReviewConsent(pending, pendingReviewConsentRegistry, owningSession);
 			return { ...nativeStartRejection("request-context-sensitive-path"), operation: parameters.operation };
 		}
+		// A grant creates the lineage; a decline stays available.
+		const contractRefusal = input.answer === "granted" ? reviewContractRefusal(parameters.operation) : undefined;
+		if (contractRefusal !== undefined) return contractRefusal;
 		if (nativeReviewCli?.answerConsent === undefined) throw new Error("Native review consent follow-up is unavailable");
 		if (!consumePendingReviewConsent(pending, pendingReviewConsentRegistry, owningSession)) {
 			const stale = staleConsentBindingDiagnostics(
@@ -12782,6 +12778,9 @@ async function executeReviewControllerOperationImpl(
 			} catch (error) {
 				return nativeOperationFailure(parameters.operation, error);
 			}
+			// Existing authority already returned above, so only a new review is refused.
+			const contractRefusal = reviewContractRefusal(parameters.operation);
+			if (contractRefusal !== undefined) return contractRefusal;
 			// gentle-pi#323: the replay key must fold in the current candidate
 			// content identity. Without it, a second START with identical
 			// {cwd, lineageId, input, inputPath} reuses a still-live (never
