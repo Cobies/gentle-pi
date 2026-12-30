@@ -324,6 +324,22 @@ test("the nudge names the resolved root, the surfaces section, and exactly one l
 	assert.ok(Buffer.byteLength(text) <= 1200, `the nudge stays under 1200 bytes, measured ${Buffer.byteLength(text)}`);
 });
 
+test("the nudge text used verbatim as the curator task passes admission on the first launch", () => {
+	const { home } = fixture();
+	const root = join(home, "skills");
+	const text = skillCurationNudgeText({ root, existingSkills: ["thesis-citations"] });
+	assert.deepEqual(
+		allowedEditSurfacesWithOptions([text], { curationRoot: root }),
+		[root],
+		"copying the nudge into the task must not leave prose inside the `## Allowed edit surfaces` section",
+	);
+	assert.equal(
+		rejectUnscopedBoundedWriterDispatch({ agent: "skill-curator", task: text }, { curationRoot: root }),
+		undefined,
+		"the first delegation is admitted, never rejected on the prose that follows the root",
+	);
+});
+
 test("the nudge stays under budget with an empty skills root, a long root and a full list", () => {
 	const longRoot = `/${"deeply-nested-skills/".repeat(4)}skills`;
 	const text = skillCurationNudgeText({ root: longRoot, existingSkills: Array.from({ length: 40 }, (_, index) => `a-rather-long-skill-slug-${index}`) });

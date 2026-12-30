@@ -22,9 +22,9 @@ Not for routine fixes, formatting, dependency bumps, or any close whose knowledg
 
 1. Name what the close actually established: the durable, non-obvious, domain-specific knowledge, with `path:line` evidence. If you cannot name it, stop here and report that no skill is warranted.
 2. Delegate exactly one `skill-curator` run. Its task carries:
-   - `## Allowed edit surfaces` with the resolved skills root on its own line (a repository-relative skills path such as `skills/**` when the skills live in the repository). That absolute root is the one exception the admission admits, and only for this curator launch;
-   - the evidence from step 1;
-   - the existing skills it must improve instead of duplicating.
+   - the evidence from step 1, under its own Markdown heading;
+   - the existing skills it must improve instead of duplicating;
+   - `## Allowed edit surfaces` as the task's LAST section, with the resolved skills root alone on its line (a repository-relative skills path such as `skills/**` when the skills live in the repository). That absolute root is the one exception the admission admits, and only for this curator launch. Keep prose out of that section: every line under the heading until the next heading is read as a surface entry, so put nothing after the root line.
 
    Ask for IMPROVEMENT when an existing `SKILL.md` already covers the subject: the curator edits that file in place. Otherwise it creates `<root>/<slug>/SKILL.md`. Never run a second curator in the same close, and never widen the submission yourself.
 3. Confirm the result: each new or improved `<slug>/SKILL.md` exists with its six sections, and `.atl/skill-registry.md` lists it (the watcher usually refreshes on its own; fallback `/skill-registry:refresh`).

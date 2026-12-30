@@ -259,24 +259,28 @@ function shownSkills(existing: readonly string[]): { line: string; more: number 
  * exactly one `skill-curator` launch carrying that root as its surfaces, ask
  * it to improve an existing `SKILL.md` or create a new one, and keep "no skill
  * is warranted" a valid outcome. Bounded by SKILL_CURATION_NUDGE_BYTE_LIMIT.
+ *
+ * The `## Allowed edit surfaces` sample is the LAST block of the text and
+ * carries only the root line. Copied verbatim into the task (the usual first
+ * attempt), every line after that heading is inside the surfaces section, so
+ * any prose placed after the root is read as an invalid entry and costs one
+ * rejection per line (gentle-shell skill-curator first-launch defect).
  */
 export function skillCurationNudgeText(input: { readonly root: string; readonly existingSkills: readonly string[] }): string {
 	const root = input.root;
 	const skills = shownSkills(input.existingSkills ?? []);
 	const existing = skills.line === "" ? "none yet" : `${skills.line}${skills.more > 0 ? ` (+${skills.more} more)` : ""}`;
-	const compose = (skills: string): string => `Skill curation is due: this session is closing.\n\nThe close is \`mem_session_end\`: \`mem_session_summary\` only writes an observation and leaves the Engram session open.
+	const compose = (skills: string): string => `Skill curation is due: this session is closing.\n\nThe close is \`mem_session_end\`: \`mem_session_summary\` writes only an observation and leaves the Engram session open.
 
 Resolved skills root: ${root}
 Skills already there: ${skills}
 
-Launch exactly ONE \`skill-curator\` subagent (subagent_run, agent: "skill-curator") for this close. Its task must carry a section exactly like this:
+Launch exactly ONE \`skill-curator\` subagent (subagent_run, agent: "skill-curator") for this close. Have it read what this session established and either IMPROVE the existing SKILL.md that already covers the subject, in place, or create ${root}/<slug>/SKILL.md for a subject none covers. Zero skills is valid: "no skill is warranted", with the reason each candidate failed. One launch, never two; never curate from this session yourself.
+
+The root is the sole absolute path admitted, and only for this launch; other entries stay repository-relative. End the task with this section, root alone on its line and nothing after it; put evidence under a heading above:
 
 ## Allowed edit surfaces
-${root}
-
-That root is the one absolute path the surfaces rule admits, and only for this curator launch; every other entry stays repository-relative.
-
-Ask it to read what this session established and either IMPROVE the existing SKILL.md that already covers the subject, editing it in place, or create ${root}/<slug>/SKILL.md for a subject none covers. Zero skills is a valid answer: "no skill is warranted", with the reason each candidate failed. One launch, never two, and do not curate from this session yourself.`;
+${root}`;
 	const text = compose(existing);
 	// An unusually long root can still overflow the budget: the list is what gives way, never the root or the ask.
 	if (Buffer.byteLength(text) <= SKILL_CURATION_NUDGE_BYTE_LIMIT) return text;
